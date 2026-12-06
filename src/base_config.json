@@ -1,0 +1,125 @@
+{
+  "dark_mode": true,
+  "syntax_enabled": true,
+  "line_numbers": false,
+  "tab_size": 4,
+  "default_colors": {
+    "background": "c235",
+    "normal": "bold white",
+    "keyword": "bold yellow",
+    "type": "bold cyan",
+    "string": "bold green",
+    "comment": "c246",
+    "number": "bold magenta",
+    "operator": "cyan",
+    "function": "yellow",
+    "preprocessor": "bold red"
+  },
+  "extensions": {
+    ".py": {
+      "language": "python",
+      "colors": {
+        "preprocessor": "bold magenta"
+      }
+    },
+    ".pyw": {
+      "language": "python",
+      "colors": {
+        "preprocessor": "bold magenta"
+      }
+    },
+    ".pyi": {
+      "language": "python",
+      "colors": {
+        "preprocessor": "bold magenta"
+      }
+    },
+    ".sh": {
+      "language": "bash",
+      "colors": {
+        "preprocessor": "bold cyan"
+      }
+    },
+    ".bash": {
+      "language": "bash",
+      "colors": {
+        "preprocessor": "bold cyan"
+      }
+    },
+    ".zsh": {
+      "language": "bash",
+      "colors": {
+        "preprocessor": "bold cyan"
+      }
+    },
+    ".bashrc": {
+      "language": "bash",
+      "colors": {
+        "preprocessor": "bold cyan"
+      }
+    },
+    ".zshrc": {
+      "language": "bash",
+      "colors": {
+        "preprocessor": "bold cyan"
+      }
+    },
+    ".c": {
+      "language": "c"
+    },
+    ".h": {
+      "language": "c"
+    },
+    ".cpp": {
+      "language": "cpp"
+    },
+    ".cc": {
+      "language": "cpp"
+    },
+    ".cxx": {
+      "language": "cpp"
+    },
+    ".hpp": {
+      "language": "cpp"
+    },
+    ".hh": {
+      "language": "cpp"
+    },
+    ".hxx": {
+      "language": "cpp"
+    },
+    ".go": {
+      "language": "go"
+    },
+    ".rs": {
+      "language": "rust",
+      "colors": {
+        "preprocessor": "bold yellow"
+      }
+    },
+    ".ts": {
+      "language": "typescript"
+    },
+    ".tsx": {
+      "language": "typescript"
+    },
+    ".mts": {
+      "language": "typescript"
+    },
+    ".cts": {
+      "language": "typescript"
+    },
+    ".js": {
+      "language": "javascript"
+    },
+    ".jsx": {
+      "language": "javascript"
+    },
+    ".mjs": {
+      "language": "javascript"
+    },
+    ".cjs": {
+      "language": "javascript"
+    }
+  }
+}
