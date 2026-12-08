@@ -2032,14 +2032,7 @@ func openFileDialog() {
 		if p > runeLen(fileInput) {
 			p = runeLen(fileInput)
 		}
-		vo := max(0, p-(inW-2))
-		putText(fnRow, inC, runePad(runeSlice(fileInput, vo), inW), style(th.input))
-		if vo > 0 {
-			putText(fnRow, inC, "◄", style(th.inputArrow))
-		}
-		if runeLen(fileInput)-vo > inW {
-			putText(fnRow, inC+inW-1, "►", style(th.inputArrow))
-		}
+		drawInputField(fnRow, inC, inW, fileInput, p, pane == 2)
 
 		// Action buttons row
 		btnY := r + h - 3
@@ -2050,10 +2043,6 @@ func openFileDialog() {
 
 		// Footer hint
 		putText(r+h-1, c+2, runeSlice("Tab:Pane ↑↓:Browse Enter:Open Esc:Cancel", 0, w-4), style(th.panelHint))
-
-		if pane == 2 {
-			setCurs(fnRow, inC+p-vo)
-		}
 		flush()
 
 		k, ok := inkey(100)
@@ -2281,6 +2270,7 @@ func openFileDialog() {
 			}
 			if mouseR == fnRow && mouseC >= inC && mouseC < inC+inW {
 				pane = 2
+				vo := max(0, p-(inW-2))
 				p = min(runeLen(fileInput), vo+(mouseC-inC))
 				continue
 			}
@@ -2370,11 +2360,11 @@ func configDialog() {
 
 	setColor := func(tgt string, role TokenRole, val string) {
 		if tgt == "Default" {
-			work.DefaultColors.set(role, val)
+			work.DefaultColors = work.DefaultColors.with(role, val)
 			return
 		}
 		ec := work.Extensions[tgt]
-		ec.Colors.set(role, val)
+		ec.Colors = ec.Colors.with(role, val)
 		work.Extensions[tgt] = ec
 	}
 
@@ -2413,6 +2403,44 @@ func configDialog() {
 				break
 			}
 		}
+	}
+
+	runButton := func(idx int, tgt string) bool {
+		switch idx {
+		case 0: // Save
+			cfg = work
+			for _, w := range W {
+				w.hlValid = 0
+			}
+			if err := saveConfig(cfg); err != nil {
+				say(fmt.Sprintf("Error saving %s: %v", configPath(), err))
+			} else {
+				say("Saved configuration to " + configPath())
+			}
+			return true
+		case 1: // + Ext
+			addExtension()
+		case 2: // Reset Ext
+			if tgt == "Default" {
+				work.DefaultColors = base.DefaultColors
+				if !work.DarkMode {
+					setDarkMode(work, false)
+				}
+			} else if bExt, ok := base.Extensions[tgt]; ok {
+				work.Extensions[tgt] = bExt
+			} else {
+				ec := work.Extensions[tgt]
+				ec.Colors = ColorScheme{}
+				work.Extensions[tgt] = ec
+			}
+		case 3: // Reset All
+			work = cloneConfig(base)
+			targets = buildTargets()
+			extIdx = 0
+		case 4: // Cancel
+			return true
+		}
+		return false
 	}
 
 	for {
@@ -2664,52 +2692,10 @@ func configDialog() {
 			fallthrough
 		case "enter":
 			if pane == 2 {
-				switch btnIdx {
-				case 0: // Save
-					cfg = work
-					for _, w := range W {
-						w.hlValid = 0
-					}
-					if err := saveConfig(cfg); err != nil {
-						say(fmt.Sprintf("Error saving %s: %v", configPath(), err))
-					} else {
-						say("Saved configuration to " + configPath())
-					}
-					return
-				case 1: // + Ext
-					addExtension()
-				case 2: // Reset Ext
-					if tgt == "Default" {
-						work.DefaultColors = base.DefaultColors
-						if !work.DarkMode {
-							setDarkMode(work, false)
-						}
-					} else {
-						if bExt, ok := base.Extensions[tgt]; ok {
-							work.Extensions[tgt] = bExt
-						} else {
-							ec := work.Extensions[tgt]
-							ec.Colors = ColorScheme{}
-							work.Extensions[tgt] = ec
-						}
-					}
-				case 3: // Reset All
-					work = cloneConfig(base)
-					targets = buildTargets()
-					extIdx = 0
-				case 4: // Cancel
+				if runButton(btnIdx, tgt) {
 					return
 				}
-			} else {
-				cfg = work
-				for _, w := range W {
-					w.hlValid = 0
-				}
-				if err := saveConfig(cfg); err != nil {
-					say(fmt.Sprintf("Error saving %s: %v", configPath(), err))
-				} else {
-					say("Saved configuration to " + configPath())
-				}
+			} else if runButton(0, tgt) {
 				return
 			}
 		case "click":
@@ -2755,38 +2741,7 @@ func configDialog() {
 				for i, bb := range btnBoxes {
 					if mouseC >= bb.x0 && mouseC < bb.x1 {
 						btnIdx = i
-						switch i {
-						case 0:
-							cfg = work
-							for _, w := range W {
-								w.hlValid = 0
-							}
-							if err := saveConfig(cfg); err != nil {
-								say(fmt.Sprintf("Error saving %s: %v", configPath(), err))
-							} else {
-								say("Saved configuration to " + configPath())
-							}
-							return
-						case 1:
-							addExtension()
-						case 2:
-							if tgt == "Default" {
-								work.DefaultColors = base.DefaultColors
-								if !work.DarkMode {
-									setDarkMode(work, false)
-								}
-							} else if bExt, ok := base.Extensions[tgt]; ok {
-								work.Extensions[tgt] = bExt
-							} else {
-								ec := work.Extensions[tgt]
-								ec.Colors = ColorScheme{}
-								work.Extensions[tgt] = ec
-							}
-						case 3:
-							work = cloneConfig(base)
-							targets = buildTargets()
-							extIdx = 0
-						case 4:
+						if runButton(i, tgt) {
 							return
 						}
 						break

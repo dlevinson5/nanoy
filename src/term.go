@@ -321,7 +321,7 @@ func flush() {
 				continue
 			}
 			if r != pr || c != pc {
-				fmt.Fprintf(&b, "\x1b[%d;%dH", r+1, c+1)
+				_, _ = fmt.Fprintf(&b, "\x1b[%d;%dH", r+1, c+1)
 			}
 			if back[i].s != cur {
 				b.WriteString(styles[back[i].s])
@@ -333,15 +333,19 @@ func flush() {
 	}
 	b.WriteString("\x1b[0m")
 	if curR >= 0 {
-		fmt.Fprintf(&b, "\x1b[%d;%dH\x1b[?25h", curR+1, curC+1)
+		_, _ = fmt.Fprintf(&b, "\x1b[%d;%dH\x1b[?25h", curR+1, curC+1)
 	} else {
 		b.WriteString("\x1b[?25l")
 	}
 	copy(front, back)
-	io.WriteString(out, b.String())
+	writeOut(b.String())
 	if afterFlush != nil {
 		afterFlush()
 	}
+}
+
+func writeOut(s string) {
+	_, _ = io.WriteString(out, s)
 }
 
 func stty(a ...string) string {
@@ -372,9 +376,9 @@ func setDrag(on bool) {
 	dragOn = on
 	if rawOn {
 		if dragOn {
-			io.WriteString(out, "\x1b[?1002h")
+			writeOut("\x1b[?1002h")
 		} else {
-			io.WriteString(out, "\x1b[?1002l\x1b[?1000h")
+			writeOut("\x1b[?1002l\x1b[?1000h")
 		}
 	}
 }
@@ -406,7 +410,7 @@ func tty(on bool) {
 	}
 	rawOn = on
 	if !on {
-		io.WriteString(out, leaveSeq)
+		writeOut(leaveSeq)
 		if savedTTY != "" {
 			stty(savedTTY)
 		}
@@ -414,7 +418,7 @@ func tty(on bool) {
 	}
 	savedTTY = stty("-g")
 	stty("raw", "-echo")
-	io.WriteString(out, enter())
+	writeOut(enter())
 	updateSize()
 	back, front = nil, nil
 	if in == io.Reader(os.Stdin) {

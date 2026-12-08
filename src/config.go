@@ -153,7 +153,7 @@ func (cs ColorScheme) get(r TokenRole) string {
 	return ""
 }
 
-func (cs *ColorScheme) set(r TokenRole, v string) {
+func (cs ColorScheme) with(r TokenRole, v string) ColorScheme {
 	switch r {
 	case RoleBackground:
 		cs.Background = v
@@ -176,13 +176,14 @@ func (cs *ColorScheme) set(r TokenRole, v string) {
 	case RolePreprocessor:
 		cs.Preprocessor = v
 	}
+	return cs
 }
 
 func (cs ColorScheme) merge(over ColorScheme) ColorScheme {
 	out := cs
 	for _, r := range roleOrder {
 		if v := strings.TrimSpace(over.get(r)); v != "" {
-			out.set(r, v)
+			out = out.with(r, v)
 		}
 	}
 	return out

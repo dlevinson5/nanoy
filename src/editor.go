@@ -75,10 +75,7 @@ func gutterWidth(v *editorWin) int {
 	if cfg == nil || !cfg.LineNumbers {
 		return 0
 	}
-	d := len(fmt.Sprintf("%d", len(v.lines)))
-	if d < 3 {
-		d = 3
-	}
+	d := max(len(fmt.Sprintf("%d", len(v.lines))), 3)
 	return d + 1
 }
 
@@ -231,42 +228,36 @@ func restoreSnap(v *editorWin, snap undoSnap) {
 	ensureVisible(v)
 }
 
-func pushUndo(v *editorWin) {
-	v.undo = append(v.undo, makeSnap(v))
-	if len(v.undo) > maxUndo {
-		v.undo = v.undo[len(v.undo)-maxUndo:]
+func pushSnap(stack *[]undoSnap, s undoSnap) {
+	*stack = append(*stack, s)
+	if len(*stack) > maxUndo {
+		*stack = (*stack)[len(*stack)-maxUndo:]
 	}
+}
+
+func pushUndo(v *editorWin) {
+	pushSnap(&v.undo, makeSnap(v))
 	v.redo = nil
 }
 
-func popUndo(v *editorWin) {
-	if len(v.undo) == 0 {
-		say("Nothing to undo")
+func stepHistory(v *editorWin, from, to *[]undoSnap, emptyMsg, okMsg string) {
+	if len(*from) == 0 {
+		say(emptyMsg)
 		return
 	}
-	v.redo = append(v.redo, makeSnap(v))
-	if len(v.redo) > maxUndo {
-		v.redo = v.redo[len(v.redo)-maxUndo:]
-	}
-	snap := v.undo[len(v.undo)-1]
-	v.undo = v.undo[:len(v.undo)-1]
+	pushSnap(to, makeSnap(v))
+	snap := (*from)[len(*from)-1]
+	*from = (*from)[:len(*from)-1]
 	restoreSnap(v, snap)
-	say("Undid last change")
+	say(okMsg)
+}
+
+func popUndo(v *editorWin) {
+	stepHistory(v, &v.undo, &v.redo, "Nothing to undo", "Undid last change")
 }
 
 func popRedo(v *editorWin) {
-	if len(v.redo) == 0 {
-		say("Nothing to redo")
-		return
-	}
-	v.undo = append(v.undo, makeSnap(v))
-	if len(v.undo) > maxUndo {
-		v.undo = v.undo[len(v.undo)-maxUndo:]
-	}
-	snap := v.redo[len(v.redo)-1]
-	v.redo = v.redo[:len(v.redo)-1]
-	restoreSnap(v, snap)
-	say("Redid change")
+	stepHistory(v, &v.redo, &v.undo, "Nothing to redo", "Redid change")
 }
 
 func clampPos(v *editorWin, r, c int) textPos {

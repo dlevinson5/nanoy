@@ -55,9 +55,9 @@ func runePad(s string, n int) string {
 }
 
 func runeIdx(s, sub string) int {
-	i := strings.Index(s, sub)
-	if i < 0 {
+	before, _, ok := strings.Cut(s, sub)
+	if !ok {
 		return -1
 	}
-	return utf8.RuneCountInString(s[:i])
+	return utf8.RuneCountInString(before)
 }

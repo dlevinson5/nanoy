@@ -28,21 +28,25 @@ func runCLI(args []string) int {
 			a := args[i]
 			switch a {
 			case "-h", "--help":
-				fmt.Fprintln(out, "usage: nanoy [options] [file ...]")
-				fmt.Fprintln(out, "       nanoy -v            print version")
-				fmt.Fprintln(out, "       nanoy -h            print help")
-				fmt.Fprintln(out, "In the editor: F1 help, F10 menu, F12 syntax colors (~/.nanoy), Ctrl-S save, Ctrl-W close.")
+				_, _ = fmt.Fprintln(out, "usage: nanoy [options] [file ...]")
+				_, _ = fmt.Fprintln(out, "       nanoy -v            print version")
+				_, _ = fmt.Fprintln(out, "       nanoy -h            print help")
+				_, _ = fmt.Fprintln(out, "In the editor: F1 help, F10 menu, F12 syntax colors (~/.nanoy), Ctrl-S save, Ctrl-W close.")
 				return
 			case "-v", "--version":
-				fmt.Fprintf(out, "nanoy %s (go)\n", ver)
+				_, _ = fmt.Fprintf(out, "nanoy %s (go)\n", ver)
 				return
 			case "--config":
 				if i+1 >= len(args) {
-					fmt.Fprintln(os.Stderr, "nanoy: --config requires a file path")
+					_, _ = fmt.Fprintln(os.Stderr, "nanoy: --config requires a file path")
 					exitCode = 1
 					return
 				}
-				os.Setenv("NANOY_CONFIG", args[i+1])
+				if err := os.Setenv("NANOY_CONFIG", args[i+1]); err != nil {
+					_, _ = fmt.Fprintf(os.Stderr, "nanoy: invalid --config path: %v\n", err)
+					exitCode = 1
+					return
+				}
 				i++
 			default:
 				files = append(files, a)

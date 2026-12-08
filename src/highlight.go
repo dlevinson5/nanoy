@@ -285,6 +285,49 @@ func isPyStrPrefix(rs []rune, i int) int {
 	return 0
 }
 
+func scanBlockComment(rs []rune, roles []TokenRole, i int, st hlState, nest bool) (int, hlState) {
+	n := len(rs)
+	for i < n {
+		if nest && i+1 < n && rs[i] == '/' && rs[i+1] == '*' {
+			roles[i], roles[i+1] = RoleComment, RoleComment
+			st.nest++
+			i += 2
+			continue
+		}
+		if i+1 < n && rs[i] == '*' && rs[i+1] == '/' {
+			roles[i], roles[i+1] = RoleComment, RoleComment
+			i += 2
+			if st.nest > 1 {
+				st.nest--
+			} else {
+				return i, hlState{}
+			}
+			continue
+		}
+		roles[i] = RoleComment
+		i++
+	}
+	return i, st
+}
+
+func scanTripleQuote(rs []rune, roles []TokenRole, i int, q rune, st hlState) (int, hlState) {
+	n := len(rs)
+	for i < n {
+		if rs[i] == '\\' && i+1 < n {
+			roles[i], roles[i+1] = RoleString, RoleString
+			i += 2
+			continue
+		}
+		if i+2 < n && rs[i] == q && rs[i+1] == q && rs[i+2] == q {
+			roles[i], roles[i+1], roles[i+2] = RoleString, RoleString, RoleString
+			return i + 3, hlState{}
+		}
+		roles[i] = RoleString
+		i++
+	}
+	return i, st
+}
+
 func highlightLine(lang string, line string, in hlState) ([]TokenRole, hlState) {
 	rs := []rune(line)
 	n := len(rs)
@@ -302,28 +345,9 @@ func highlightLine(lang string, line string, in hlState) ([]TokenRole, hlState) 
 
 	// Continue active multi-line state
 	switch st.mode {
+	case hlNone:
 	case hlBlockComment:
-		for i < n {
-			if spec.nestComments && i+1 < n && rs[i] == '/' && rs[i+1] == '*' {
-				roles[i], roles[i+1] = RoleComment, RoleComment
-				st.nest++
-				i += 2
-				continue
-			}
-			if i+1 < n && rs[i] == '*' && rs[i+1] == '/' {
-				roles[i], roles[i+1] = RoleComment, RoleComment
-				i += 2
-				if st.nest > 1 {
-					st.nest--
-				} else {
-					st = hlState{}
-					break
-				}
-				continue
-			}
-			roles[i] = RoleComment
-			i++
-		}
+		i, st = scanBlockComment(rs, roles, i, st, spec.nestComments)
 		if st.mode != hlNone {
 			return roles, st
 		}
@@ -332,21 +356,7 @@ func highlightLine(lang string, line string, in hlState) ([]TokenRole, hlState) 
 		if st.mode == hlTripleSQ {
 			q = '\''
 		}
-		for i < n {
-			if rs[i] == '\\' && i+1 < n {
-				roles[i], roles[i+1] = RoleString, RoleString
-				i += 2
-				continue
-			}
-			if i+2 < n && rs[i] == q && rs[i+1] == q && rs[i+2] == q {
-				roles[i], roles[i+1], roles[i+2] = RoleString, RoleString, RoleString
-				i += 3
-				st = hlState{}
-				break
-			}
-			roles[i] = RoleString
-			i++
-		}
+		i, st = scanTripleQuote(rs, roles, i, q, st)
 		if st.mode != hlNone {
 			return roles, st
 		}
@@ -413,29 +423,7 @@ func highlightLine(lang string, line string, in hlState) ([]TokenRole, hlState) 
 		// Block comment
 		if spec.blockComment && i+1 < n && rs[i] == '/' && rs[i+1] == '*' {
 			roles[i], roles[i+1] = RoleComment, RoleComment
-			i += 2
-			st = hlState{mode: hlBlockComment, nest: 1}
-			for i < n {
-				if spec.nestComments && i+1 < n && rs[i] == '/' && rs[i+1] == '*' {
-					roles[i], roles[i+1] = RoleComment, RoleComment
-					st.nest++
-					i += 2
-					continue
-				}
-				if i+1 < n && rs[i] == '*' && rs[i+1] == '/' {
-					roles[i], roles[i+1] = RoleComment, RoleComment
-					i += 2
-					if st.nest > 1 {
-						st.nest--
-					} else {
-						st = hlState{}
-						break
-					}
-					continue
-				}
-				roles[i] = RoleComment
-				i++
-			}
+			i, st = scanBlockComment(rs, roles, i+2, hlState{mode: hlBlockComment, nest: 1}, spec.nestComments)
 			continue
 		}
 
@@ -450,23 +438,7 @@ func highlightLine(lang string, line string, in hlState) ([]TokenRole, hlState) 
 					mode = hlTripleSQ
 				}
 				fillRoles(roles, i, i+plen+3, RoleString)
-				i += plen + 3
-				st = hlState{mode: mode}
-				for i < n {
-					if rs[i] == '\\' && i+1 < n {
-						roles[i], roles[i+1] = RoleString, RoleString
-						i += 2
-						continue
-					}
-					if i+2 < n && rs[i] == q && rs[i+1] == q && rs[i+2] == q {
-						roles[i], roles[i+1], roles[i+2] = RoleString, RoleString, RoleString
-						i += 3
-						st = hlState{}
-						break
-					}
-					roles[i] = RoleString
-					i++
-				}
+				i, st = scanTripleQuote(rs, roles, i+plen+3, q, hlState{mode: mode})
 				continue
 			}
 			if plen > 0 {

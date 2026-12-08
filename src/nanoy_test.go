@@ -698,9 +698,8 @@ func TestMenuNoFirstLetterHighlight(t *testing.T) {
 		}
 		// When File dropdown is open (row 2 has "New file"), verify 'N' and 'e' share the same style
 		row2 := scr(2)
-		if idx := strings.Index(row2, "New file"); idx >= 0 {
+		if c0 := runeIdx(row2, "New file"); c0 >= 0 {
 			checkedDropdown = true
-			c0 := runeLen(row2[:idx])
 			if back[2*cols+c0].s != back[2*cols+c0+1].s {
 				t.Errorf("expected uniform style across dropdown label 'New file', got N=%d e=%d", back[2*cols+c0].s, back[2*cols+c0+1].s)
 			}
@@ -994,11 +993,9 @@ func TestButtonsNoHighlightAndDialogTabOrder(t *testing.T) {
 	afterFlush = func() {
 		for r := 0; r < rows; r++ {
 			line := scr(r)
-			if oi := strings.Index(line, "  OK  "); oi >= 0 {
-				if ci := strings.Index(line, "  Cancel  "); ci >= 0 {
+			if oc := runeIdx(line, "  OK  "); oc >= 0 {
+				if cc := runeIdx(line, "  Cancel  "); cc >= 0 {
 					checkedWriteOutBtns = true
-					oc := runeLen(line[:oi])
-					cc := runeLen(line[:ci])
 					if back[r*cols+oc+2].s != back[r*cols+oc+3].s {
 						t.Errorf("Write Out OK button highlighted first letter: %d vs %d", back[r*cols+oc+2].s, back[r*cols+oc+3].s)
 					}
