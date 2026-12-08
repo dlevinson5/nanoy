@@ -451,7 +451,7 @@ func decode(b []byte) (ks []string) {
 			k = "enter"
 		case c == 9:
 			k = "tab"
-		case c == 127 || c == 8:
+		case c == 127:
 			k = "bs"
 		case c == 0:
 			k = "ctrl-space"
@@ -472,7 +472,7 @@ func decode(b []byte) (ks []string) {
 
 var (
 	csiBase  = map[byte]string{'A': "up", 'B': "down", 'C': "right", 'D': "left", 'H': "home", 'F': "end", 'Z': "shift-tab", 'P': "f1", 'Q': "f2", 'R': "f3", 'S': "f4"}
-	csiTilde = map[string]string{"1": "home", "2": "ins", "11": "f1", "12": "f2", "13": "f3", "14": "f4", "3": "del", "4": "end", "5": "pgup", "6": "pgdn", "15": "f5", "17": "f6", "18": "f7", "19": "f8", "20": "f9", "21": "f10", "23": "f11", "24": "f12"}
+	csiTilde = map[string]string{"1": "home", "2": "ins", "7": "home", "8": "end", "11": "f1", "12": "f2", "13": "f3", "14": "f4", "3": "del", "4": "end", "5": "pgup", "6": "pgdn", "15": "f5", "17": "f6", "18": "f7", "19": "f8", "20": "f9", "21": "f10", "23": "f11", "24": "f12"}
 )
 
 func escKey(b []byte) (string, int) {
@@ -531,7 +531,7 @@ func escKey(b []byte) (string, int) {
 	ps := strings.Split(par, ";")
 	mod := ""
 	if len(ps) > 1 {
-		mod = map[string]string{"2": "shift-", "3": "alt-", "5": "ctrl-"}[ps[1]]
+		mod = map[string]string{"2": "shift-", "3": "alt-", "4": "shift-alt-", "5": "ctrl-", "6": "ctrl-shift-"}[ps[1]]
 	}
 	name := csiBase[fin]
 	if fin == '~' {

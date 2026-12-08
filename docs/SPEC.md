@@ -92,8 +92,6 @@ Modal dialogs and dropdown menus overlay the rendered base screen (`draw()` is c
 | `panelHint` | Dialog footer hint & folder separators | `c245 on_c236` | `c8 on_c7` |
 | `btn` | Unfocused button face | `c252 on_c238` | `black on_green` |
 | `btnDef` | Focused / default button face | `c232 on_c255` | `bold white on_green` |
-| `btnKey` | First-letter hotkey on unfocused button | `bold white on_c238` | `bold yellow on_green` |
-| `btnDefKey` | First-letter hotkey on default button | `c232 on_c255` | `bold yellow on_green` |
 | `btnShadow` | Button half-block shadow (`▄`, `▀`) | `c233 on_c236` | `black on_c7` |
 | `input` | Text input fields, path bar, current folder row | `bold white on_c234` | `bold white on_blue` |
 | `inputArrow` | Input overflow arrows (`◄`, `►`) | `bold white on_c234` | `bold green on_blue` |
@@ -107,12 +105,13 @@ Modal dialogs and dropdown menus overlay the rendered base screen (`draw()` is c
 | `winIconHot` | Active window `[■]`/`[↑]`/`[↕]` & `└─`/`─┘` grips | `bold white` | `bold green` |
 | `winDrag` | Window border during drag or `Alt-M` move/size | `bold green` | `bold green` |
 | `gutter` | Line number gutter foreground (on buffer `bg`) | `c244` | `c7` |
+| `editorSel` | Active text selection in editor window | `c232 on_c255` | `c232 on_c7` |
 
 ### 3.2 Look & Feel Design Rules
 
 1. **Dark Mode purity**: `darkTheme` must contain **no `blue`, `cyan`, or `c24`**. Use neutral greyscale (`c233`–`c238` surfaces, `c244`–`c252` secondary text) and bright white (`bold white` or `c232 on_c255` inverted white pills) for focus/selection/accents.
-2. **Bright white pill contrast**: Inverted active items (`menuSel`, `tabActive`, `btnDef`, `btnDefKey`, `listSel`) use `c232 on_c255` instead of `bold black` so terminals with "bright colors for bold" do not wash black text out to grey.
-3. **Uniform menu labels**: Top menu titles (`mn`) and dropdown items (`domenu`) render all characters of the label in a single uniform style (no first-letter highlighting).
+2. **Bright white pill contrast**: Inverted active items (`menuSel`, `tabActive`, `btnDef`, `listSel`, `editorSel`) use `c232 on_c255` instead of `bold black` so terminals with "bright colors for bold" do not wash black text out to grey.
+3. **Uniform menu & button labels**: Top menu titles (`mn`), dropdown items (`domenu`), and dialog pushbuttons (`drawbtn`) render all characters of the label in a single uniform style (no first-letter highlighting).
 4. **Window frame states**:
    - Border style composes theme foreground (`winBorder`/`winBorderHot`/`winDrag`) onto the buffer's resolved `cs.Background`.
    - Active (`hot`) window: double border (`╔═╗║╚╝`), centered ` title [*]` (when `w >= 16`, truncated to `w-15`), window number `v.n` at `c+w-7`, `[■]` at `c+2..c+4`, `[↑]`/`[↕]` at `c+w-5..c+w-3` (when `w >= 12`), resize grips `└─` and `─┘` at bottom corners (when `w >= 6`), vertical scrollbar thumb `▓` on right edge when `len(v.lines) > vh`.
@@ -120,7 +119,7 @@ Modal dialogs and dropdown menus overlay the rendered base screen (`draw()` is c
    - Moving/resizing (`DRG` or `KMV == v.n`): single border (`┌─┐│└┘`) colored with `th.winDrag`.
 5. **Dialog anatomy (`panel` + `drawbtn`)**:
    - Double border (`╔═╗║╚╝`), `[■]` close button at top-left `(r, c+2..c+4)`, centered `" "+title+" "` truncated to `w-10`, drop shadow `shadow(r, c, h, w, rows-1)`.
-   - Pushbuttons (`drawbtn(r, c, lbl, def)`) render `"  " + lbl + "  "`, highlight index `0` of `lbl` with `btnKey`/`btnDefKey`, and draw `▄` at `(r, c+bw)` and `▀`×`bw` at `(r+1, c+1)` using `btnShadow`.
+   - Pushbuttons (`drawbtn(r, c, lbl, def)`) render `"  " + lbl + "  "` uniformly with `btn`/`btnDef`, and draw `▄` at `(r, c+bw)` and `▀`×`bw` at `(r+1, c+1)` using `btnShadow`.
 
 ---
 
@@ -128,9 +127,9 @@ Modal dialogs and dropdown menus overlay the rendered base screen (`draw()` is c
 
 ### 4.1 Key & Mouse Normalization (`term.go`)
 
-- Control bytes `1..26` map to `ctrl-a`..`ctrl-z`, except: `13`/`10` -> `"enter"`, `9` -> `"tab"`, `8`/`127` -> `"bs"`, `0` -> `"ctrl-space"`, `27` -> `"esc"` (when alone).
+- Control bytes `1..26` map to `ctrl-a`..`ctrl-z`, except: `13`/`10` -> `"enter"`, `9` -> `"tab"`, `127` -> `"bs"`, `0` -> `"ctrl-space"`, `27` -> `"esc"` (when alone). Byte `8` (`0x08`) maps to `"ctrl-h"`.
 - `ESC <rune>` (non-`[`, non-`O`) -> `"alt-<rune>"` (ASCII `A`–`Z` normalized to lowercase, with `alt-enter`, `alt-tab`, `alt-bs`, `alt-esc` special cases). In the main editor loop (`runEventLoop`), a standalone `Esc` sets a one-shot Meta prefix so `Esc` followed by `<key>` in a separate read also dispatches `"alt-<lower-rune>"` (pressing `Esc` again cancels).
-- CSI / SS3 sequences map arrows (`up`, `down`, `left`, `right`), `home`, `end`, `pgup`, `pgdn`, `ins`, `del`, `shift-tab` (`Z`), `f1`..`f12` (both `OP`–`OS`/`[11~`–`[14~` and `[15~`–`[24~`), with CSI modifier codes `2`=`shift-`, `3`=`alt-`, `5`=`ctrl-`.
+- CSI / SS3 sequences map arrows (`up`, `down`, `left`, `right`), `home`, `end`, `pgup`, `pgdn`, `ins`, `del`, `shift-tab` (`Z`), `f1`..`f12` (both `OP`–`OS`/`[11~`–`[14~` and `[15~`–`[24~`), with CSI modifier codes `2`=`shift-`, `3`=`alt-`, `4`=`shift-alt-`, `5`=`ctrl-`, `6`=`ctrl-shift-`.
 - SGR mouse `<bt;x;yM|m` converts 1-based `(x, y)` to 0-based `mouseR = y-1`, `mouseC = x-1` and emits `"click"`, `"rclick"`, `"drag"`, `"release"`, `"wheelup"`, `"wheeldown"`.
 
 ### 4.2 Global & Editor Keybindings
@@ -143,10 +142,10 @@ Modal dialogs and dropdown menus overlay the rendered base screen (`draw()` is c
 *(Bottom bar `bb` displays `F1 Help`, `F2 New`, `F3 Prev`, `F4 Next`, `F5 List`, `F6 Open`, `F7 Save`, `F8 Find`, `F9 Tile`, `F10 Menu`, `F12 Colors` as space permits.)*
 
 **Editor Bindings (`handleEditorKey`)**:
-- **File/App**: `Ctrl-S` (`save`), `Ctrl-O` (`writeout`), `Ctrl-X` (`close`), `Ctrl-Q` (`quit`).
-- **Edit**: `Ctrl-Z` (`undo`), `Ctrl-K` (`cut`), `Alt-6` (`copy`), `Ctrl-U` (`paste`), `Ctrl-W` (`search`), `Ctrl-N` / `Alt-W` (`findnext`), `Alt-G` (`goto`), `Ctrl-C` (`pos`).
+- **File/App**: `Ctrl-S` (`save`), `Ctrl-O` (`writeout`), `Ctrl-W` (`close`), `Ctrl-Q` (`quit`).
+- **Edit (Windows Notepad style)**: `Ctrl-Z` (`undo`), `Ctrl-Y` / `Ctrl-Shift-Z` (`redo`), `Ctrl-X` (`cut`), `Ctrl-C` (`copy`), `Ctrl-V` (`paste`), `Del` (`delete`), `Ctrl-F` (`search`), `Ctrl-N` / `Alt-W` (`findnext`), `Shift-F8` / `Alt-P` (`findprev`), `Ctrl-H` (`replace`), `Ctrl-G` / `Alt-G` (`goto`), `Ctrl-A` (`selectall`), `Alt-C` (`pos`).
 - **View/Menus**: `Ctrl-L` (`redraw`), `Alt-M` (`move` / resize mode), `Alt-F` (File menu), `Alt-E` (Edit menu), `Alt-O` (Options menu), `Alt-H` (Help menu).
-- **Navigation & Editing**: Arrows (left/right wrap across line ends), `Home`/`Ctrl-A`, `End`/`Ctrl-E`, `PgUp`/`Ctrl-Y`, `PgDn`/`Ctrl-V`, `Enter` (`splitLine`), `Backspace` (`backspace`), `Del` (`deleteChar`), `Tab` (`insertTab` spaces = `cfg.TabSize`), single printable rune (`insertTextAtCursor`).
+- **Navigation, Selection & Editing**: Arrows (left/right wrap across line ends or collapse selection), `Home`, `End`, `PgUp`, `PgDn`, `Ctrl-Left`/`Ctrl-Right` (word), `Ctrl-Home`/`Ctrl-End` (document), `Shift+...` variants (extend selection), `Enter` (`splitLine`, replaces selection), `Backspace` (`backspace`, deletes selection), `Del` (`deleteChar`, deletes selection), `Tab` (`insertTab`, replaces selection), single printable rune (`insertTextAtCursor`, replaces selection).
 
 ### 4.3 Main Screen Mouse Model (`mouse`)
 
@@ -157,7 +156,7 @@ Modal dialogs and dropdown menus overlay the rendered base screen (`draw()` is c
   - Focuses `v` (`focus(v)`).
   - Title bar `r == v.r`: if already active (`wasHot`) and `v.w >= 12`, clicking `[■]` (`c+2..c+4`) closes `v`, clicking `[↑]`/`[↕]` (`c+w-5..c+w-3`) zooms/restores `v`; otherwise if `!v.zm`, starts `"move"` drag.
   - Bottom/left/right border (`r == v.r+v.h-1 || c == v.c || c == v.c+v.w-1`): unzooms and starts `"size"` drag (minimum `16×5`).
-  - Interior: places cursor (`v.row`, `v.col`) accounting for `gutterWidth(v)` and scroll offsets (`v.top`, `v.lft`).
+  - Interior: places cursor (`v.row`, `v.col`) accounting for `gutterWidth(v)` and scroll offsets (`v.top`, `v.lft`) and starts `"sel"` drag selection (`release` normalizes zero-length selection).
   - `wheelup`/`wheeldown` over any window scrolls `v.top` by 3 lines and clamps cursor inside viewport.
 
 ---
@@ -167,8 +166,8 @@ Modal dialogs and dropdown menus overlay the rendered base screen (`draw()` is c
 ### 5.1 Menu Bar & Dropdowns (`mn`, `mi`, `domenu`)
 
 Menus:
-0. **File**: `New buffer` (`F2`), `Open file...` (`F6`), `Save` (`F7`), `Write Out (Save As)...` (`C-o`), `-`, `Close window` (`C-x`), `Exit all` (`C-q`).
-1. **Edit**: `Undo` (`C-z`), `Cut line` (`C-k`), `Copy line` (`Alt-6`), `Paste` (`C-u`), `-`, `Search...` (`C-w`), `Find next` (`C-n`), `Go to line...` (`Alt-G`), `Cursor position` (`C-c`).
+0. **File**: `New file` (`F2`), `Open file...` (`F6`), `Save` (`F7`), `Save as...` (`C-o`), `-`, `Close window` (`C-w`), `Exit all` (`C-q`).
+1. **Edit**: `Undo` (`C-z`), `Redo` (`C-y`), `-`, `Cut` (`C-x`), `Copy` (`C-c`), `Paste` (`C-v`), `Delete` (`Del`), `-`, `Find...` (`C-f`), `Find next` (`C-n`), `Find previous` (`S-F8`), `Replace...` (`C-h`), `Go To...` (`C-g`), `-`, `Select all` (`C-a`), `Time/Date`.
 2. **Window**: `Next window` (`F4`), `Previous window` (`F3`), `Select window...` (`F5`), `-`, `Tile in a grid` (`F9`), `Tile stacked`, `Tile side by side`, `Cascade`, `Zoom / restore` (`F11`), `Move / resize with keys` (`Alt-M`).
 3. **Options**: `Syntax colors...` (`F12`), `Dark mode` (`[x]`/`[ ]`), `Syntax highlighting` (`[x]`/`[ ]`), `Line numbers` (`[x]`/`[ ]`), `Redraw screen` (`C-l`).
 4. **Help**: `Keys and mouse` (`F1`), `About`.
@@ -177,10 +176,12 @@ Behavior:
 - `Left`/`Right` switches top menus; `Up`/`Down` skips `"-"` separators; `Enter` executes; `Esc`/`F10` cancels; typing a single character runs the first item whose raw `it.label` starts with that letter (case-insensitive).
 - Mouse click/drag on items updates highlight and timestamp `ct`; mouse release on an item enforces a 90ms highlight flash (`goRun`) before returning `action`.
 
-### 5.2 Standard Modal Primitives
+### 5.2 Standard & Find/Replace Modal Primitives
 
-- `ask(ttl, lbl, init) (string, bool)`: Centered `8`-row modal with horizontally scrolling input (`◄`/`►`), `OK` (default) & `Cancel` buttons. Supports `Left`/`Right`, `Home`/`Ctrl-A`, `End`/`Ctrl-E`, `Ctrl-U` (clear), `BS`, `Del`, `Enter`, `Esc`, outside-click cancel.
-- `ynCancel(q) int` / `yn(q) bool`: Centered `7`-row `Confirm` dialog with `Yes` (default, `y`/`Y`/`Enter` -> `1`), `No` (`n`/`N` -> `0`), `Cancel` (`Esc`/`Ctrl-C`/close/outside -> `-1`).
+- `ask(ttl, lbl, init) (string, bool)`: Centered `8`-row modal with horizontally scrolling input (`◄`/`►`), `OK` & `Cancel` buttons. `Tab`/`Shift-Tab` cycles `input <-> OK <-> Cancel` (`Left`/`Right` toggles between buttons, `Space`/`Enter` activates focused button, `Enter` on input submits `OK`). Supports `Home`/`Ctrl-A`, `End`/`Ctrl-E`, `Ctrl-U` (clear), `BS`, `Del`, `Esc`, click-to-focus input, and outside-click cancel.
+- `findDialog(v)`: Centered `10`-row Find modal (`Find what:`, `[ ] Match case` via `Alt-C`/click/`Space`, `Find Next`, `Find Prev`, `Cancel`) with `Tab`/`Shift-Tab` cycling all 5 controls, pre-filled with single-line selection or `Q`.
+- `replaceDialog(v)`: Centered `13`-row Replace modal (`Find what:`, `Replace with:`, `[ ] Match case`, `Find Next`, `Replace`, `Replace All`, `Cancel`) with `Tab`/`Shift-Tab` cycling all 7 controls and live editor updates behind the dialog.
+- `ynCancel(q) int` / `yn(q) bool`: Centered `7`-row `Confirm` dialog with `Yes`, `No`, `Cancel` buttons (`Tab`/`Shift-Tab`/`Left`/`Right` move focus across `Yes -> No -> Cancel`; `Enter`/`Space` activates focused button; hotkeys `y`/`Y` -> `1`, `n`/`N` -> `0`, `Esc`/`Ctrl-C`/close/outside -> `-1`).
 - `pick(ttl, items, sel) int`: Centered scrollable list selector; arrows, `PgUp`/`PgDn`, `Home`/`End`, wheel, first-letter jump, click item to return index, `Esc`/outside -> `-1`.
 - `note(ttl, lines)`: Centered scrollable read-only viewer (`Up`/`Down`/`PgUp`/`PgDn`/wheel scroll; any other key or click closes).
 
@@ -199,9 +200,9 @@ Behavior:
   - `r+h-3`: `Open` (`btnDef` unless Cancel focused) & `Cancel` buttons.
   - `r+h-1` border: Footer hint `Tab:Pane ↑↓:Browse Enter:Open Esc:Cancel`.
 - **Interactions**:
-  - `Tab` / `Shift-Tab` cycles panes `0 -> 1 -> 2 -> 3`.
+  - `Tab` / `Shift-Tab` cycles all controls: `Folders (0) -> Name list (1) -> File name (2) -> Open (3/0) -> Cancel (3/1)`.
   - In pane `1`, moving selection onto a file syncs its name into `fileInput` (`syncInputFromRight`). `Backspace` navigates to parent directory.
-  - `Enter` / `Open`: in pane `0`, loads selected folder; in pane `1`, enters dir or opens file; in pane `2`/`3`, resolves `fileInput` (`expandUserPath` `~`, relative to `curDir`, `filepath.Clean`): if directory, navigates into it and clears `fileInput`; otherwise `openWin(target)` and close dialog. If `fileInput` is empty, acts on `entries[rightIdx]`.
+  - `Enter` / `Open` (`Space` on buttons): in pane `0`, loads selected folder; in pane `1`, enters dir or opens file; in pane `2`/`3`, resolves `fileInput` (`expandUserPath` `~`, relative to `curDir`, `filepath.Clean`): if directory, navigates into it and clears `fileInput`; otherwise `openWin(target)` and close dialog. If `fileInput` is empty, acts on `entries[rightIdx]`.
   - Mouse: `[↑]` goes up; single-click left folder loads immediately; single-click right selects (+ syncs if file); double-click (`< 600ms`) right enters dir or opens file; wheel scrolls whichever pane the cursor is over; typing a single char jumps by first letter in panes `0`/`1` or inserts in pane `2`.
 
 ### 5.4 Syntax Colors Configuration Dialog (`configDialog()`, `F12`)
@@ -213,18 +214,18 @@ Behavior:
   - Left pane (`pane = 0`, width `16`): `Extensions` (`Default` + `sortedExtensions(work)`).
   - Right pane top (`pane = 1`): `roleOrder` rows with `< color >`, `*` (override/Default) or `def` (inherited), and ` Sample ` live swatch. `←`/`→` or `Space` cycles `bgPalette` (for `RoleBackground`) or `fgPalette` (all other roles); `B` toggles `bold`.
   - Right pane bottom: `Preview (<lang>):` rendering `sampleSnippet(lang)` through `highlightLine` with `eff` colors.
-  - `r+h-3` (`pane = 2`): `Save`, `+ Ext` (`A` hotkey: `ask` extension -> `pick` language), `Reset Ext`, `Reset All`, `Cancel`.
+  - `r+h-3` (`pane = 2`): `Save`, `+ Ext` (`A` hotkey: `ask` extension -> `pick` language), `Reset Ext`, `Reset All`, `Cancel`. `Tab`/`Shift-Tab` cycles `Extensions (0) -> Token Color (1) -> Save -> + Ext -> Reset Ext -> Reset All -> Cancel`.
   - `Enter` on panes `0`/`1` (or `Save`) applies `cfg = work`, invalidates `hlValid = 0` on all open windows, writes `~/.nanoy` (`NANOY_CONFIG`), and shows status message.
 
 ---
 
 ## 6. Editor Buffers & Window Management (`editor.go`, `ui.go`)
 
-- **Buffer state (`editorWin`)**: `id`, `n` (lowest unused 0-based window number), rect (`r, c, h, w`), `zm` (zoomed), `sr` (saved unzoomed rect), `filename`, `lines []string`, `row, col`, `top, lft`, `dirty`, `hlValid`, `hlOut`, `undo []undoSnap` (max `100`).
+- **Buffer state (`editorWin`)**: `id`, `n` (lowest unused 0-based window number), rect (`r, c, h, w`), `zm` (zoomed), `sr` (saved unzoomed rect), `filename`, `lines []string`, `row, col`, `top, lft`, `dirty`, `selActive`, `selR, selC`, `hlValid`, `hlOut`, `undo []undoSnap` (max `100`), `redo []undoSnap`.
 - **Open & Deduplication**: `openWin(path)` focuses an existing window if `path` or `filepath.Abs(path)` matches; otherwise allocates lowest free `n`. The very first window (`len(W) == 0`) opens zoomed (`zm = true`). Line endings `\r\n` normalize to `\n` on load; files save joined with `\n` (`0644`).
 - **Line Numbers Gutter**: Enabled by `cfg.LineNumbers`; width is `max(3, digits(len(lines))) + 1` (0 when disabled).
-- **Clipboard & Undo**: `CB` + `cbHasData` is shared across all windows (allowing empty-line cut/paste). Every mutating op calls `pushUndo(v)` and `invalidateHL(v, row)`.
-- **Search (`searchInWin`)**: Case-sensitive substring search wrapping around all lines starting after `(v.row, v.col)` using `runeIdx`.
+- **Selection, Clipboard, Undo/Redo**: `CB` + `cbHasData` is shared across all windows (Cut/Copy copy `selectedText(v)`; Paste inserts inline at cursor and replaces active selection). Every mutating op calls `pushUndo(v)` (clearing `v.redo`) and `invalidateHL(v, row)`. `popUndo`/`popRedo` preserve cursor, selection, and `dirty` state.
+- **Search & Replace (`findNextInWin`, `findPrevInWin`, `replaceCurrentInWin`, `replaceAllInWin`)**: Wrap-around rune-based search with optional `matchCase` highlighting matched text as a selection; Replace All uses a single undo snapshot.
 - **Window Layouts**:
   - `tile(0)`: Grid (`nc = ceil(sqrt(n))`), `tile(1)`: Stacked (`nc = 1`), `tile(2)`: Side-by-side (`nc = n`).
   - `cascade()`: Resets windows to staggered `defrect(i)` offsets (`m = i % 6`).
@@ -259,7 +260,7 @@ Behavior:
   - Built-in extension mappings: `.py`, `.pyw`, `.pyi`, `.sh`, `.bash`, `.zsh`, `.bashrc`, `.zshrc`, `.c`, `.h`, `.cpp`, `.cc`, `.cxx`, `.hpp`, `.hh`, `.hxx`, `.go`, `.rs`, `.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs`, `.cjs`.
 - **Merge Semantics (`loadConfig`)**:
   - Uses `*bool` for `dark_mode`, `syntax_enabled`, `line_numbers` so legacy configs omitting `dark_mode` still default to `true`.
-  - If `user.DarkMode != nil`, calls `setDarkMode(base, *user.DarkMode)` before merging `user.DefaultColors`, switching `c235`↔`blue` and `c246`↔`c7` only when at the opposite mode's default.
+  - If `user.DarkMode != nil`, calls `setDarkMode(base, *user.DarkMode)` before merging `user.DefaultColors`, switching `c235`↔`c17` and `c246`↔`c7` only when at the opposite mode's default.
   - Per-extension entries normalize to lowercase with leading `.` (`normalizeExt`) and merge over `base.Extensions`.
 - **Language Detection (`detectLanguage`)**:
   1. Exact match on lowercase dotfile name (e.g. `.bashrc`) or `filepath.Ext` in `cfg.Extensions`.

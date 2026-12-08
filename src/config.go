@@ -73,7 +73,7 @@ type ExtConfig struct {
 
 const (
 	darkDefaultBg         = "c235"
-	classicDefaultBg      = "blue"
+	classicDefaultBg      = "c17"
 	darkDefaultComment    = "c246"
 	classicDefaultComment = "c7"
 )
@@ -366,7 +366,7 @@ func resolveColors(filename, firstLine string, c *Config) (ColorScheme, string) 
 func bgSpec(bg string) string {
 	bg = strings.TrimSpace(bg)
 	if bg == "" {
-		return "on_blue"
+		return "on_" + classicDefaultBg
 	}
 	if strings.HasPrefix(bg, "on_") {
 		return bg
@@ -383,7 +383,7 @@ func composeStyle(fg, bg string) uint32 {
 	}
 	parts = append(parts, bgSpec(bg))
 	spec := strings.Join(parts, " ")
-	return safeStyle(spec, "bold white on_blue")
+	return safeStyle(spec, "bold white on_"+classicDefaultBg)
 }
 
 func sortedExtensions(c *Config) []string {

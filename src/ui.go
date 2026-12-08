@@ -26,24 +26,31 @@ type menuItem struct {
 
 var mi = [][]menuItem{
 	{
-		{"New buffer", "new", "F2"},
+		{"New file", "new", "F2"},
 		{"Open file...", "open", "F6"},
 		{"Save", "save", "F7"},
-		{"Write Out (Save As)...", "writeout", "C-o"},
+		{"Save as...", "writeout", "C-o"},
 		{"-", "", ""},
-		{"Close window", "close", "C-x"},
+		{"Close window", "close", "C-w"},
 		{"Exit all", "quit", "C-q"},
 	},
 	{
 		{"Undo", "undo", "C-z"},
-		{"Cut line", "cut", "C-k"},
-		{"Copy line", "copy", "Alt-6"},
-		{"Paste", "paste", "C-u"},
+		{"Redo", "redo", "C-y"},
 		{"-", "", ""},
-		{"Search...", "search", "C-w"},
+		{"Cut", "cut", "C-x"},
+		{"Copy", "copy", "C-c"},
+		{"Paste", "paste", "C-v"},
+		{"Delete", "delete", "Del"},
+		{"-", "", ""},
+		{"Find...", "search", "C-f"},
 		{"Find next", "findnext", "C-n"},
-		{"Go to line...", "goto", "Alt-G"},
-		{"Cursor position", "pos", "C-c"},
+		{"Find previous", "findprev", "S-F8"},
+		{"Replace...", "replace", "C-h"},
+		{"Go To...", "goto", "C-g"},
+		{"-", "", ""},
+		{"Select all", "selectall", "C-a"},
+		{"Time/Date", "timedate", ""},
 	},
 	{
 		{"Next window", "next", "F4"},
@@ -93,24 +100,30 @@ var fkMap = map[string]string{
 var helpLines = []string{
 	"  NANOY: Borland C++ / Turbo Vision style multi-window text editor",
 	"",
-	"  NANO SHORTCUTS (active buffer)",
-	"    Ctrl-O   Write Out / Save As       Ctrl-X   Close window (exits if last)",
-	"    Ctrl-K   Cut line to clipboard     Ctrl-U   Paste clipboard",
-	"    Ctrl-W   Search                    Ctrl-N   Find next (or Alt-W)",
-	"    Alt-G    Go to line number         Ctrl-C   Show cursor line/col/lang",
-	"    Ctrl-A   Beginning of line         Ctrl-E   End of line",
-	"    Ctrl-Y   Page up                   Ctrl-V   Page down",
-	"    Ctrl-Z   Undo last edit            Alt-6    Copy line",
+	"  EDIT SHORTCUTS (Windows Notepad style)",
+	"    Ctrl-Z   Undo                      Ctrl-Y   Redo",
+	"    Ctrl-X   Cut selection             Ctrl-C   Copy selection",
+	"    Ctrl-V   Paste                     Del      Delete selection / char",
+	"    Ctrl-A   Select all                Ctrl-F   Find...",
+	"    Ctrl-N   Find next (or Alt-W)      S-F8     Find previous (or Alt-P)",
+	"    Ctrl-H   Replace...                Ctrl-G   Go To line...",
+	"    Shift+Arrows / Home / End / PgUp / PgDn   Extend text selection",
+	"    Ctrl+Left / Ctrl+Right / Ctrl+Home / Ctrl+End   Word / doc move",
+	"",
+	"  FILE & NAVIGATION SHORTCUTS",
+	"    Ctrl-S   Save                      Ctrl-O   Save as...",
+	"    Ctrl-W   Close window              Ctrl-Q   Exit all",
+	"    Alt-C    Show cursor line/col/lang",
 	"",
 	"  WINDOW & IDE SHORTCUTS",
-	"    F1 Help      F2 New buffer    F3 Prev window   F4 Next window",
-	"    F5 List      F6 Open file     F7 Quick Save    F8 Search",
+	"    F1 Help      F2 New file      F3 Prev window   F4 Next window",
+	"    F5 List      F6 Open file     F7 Quick Save    F8 Find",
 	"    F9 Tile      F10 Menu bar     F11 Zoom/restore F12 Syntax Colors (~/.nanoy)",
 	"    Alt-M Move/resize with arrows        Esc <key> Meta/Alt fallback (macOS)",
 	"    Alt-F / Alt-E / Alt-O / Alt-H  Open menu directly",
 	"",
 	"  MOUSE",
-	"    Click inside window    Focus window & position cursor",
+	"    Click & drag inside    Focus window, place cursor, or select text",
 	"    Drag title bar         Move window (when unzoomed)",
 	"    Drag edge or └─ / ─┘   Resize window",
 	"    [■] / [↑] / [↕]        Close window (with save prompt) or zoom/restore",
@@ -171,8 +184,6 @@ type uiTheme struct {
 	panelHint    string
 	btn          string
 	btnDef       string
-	btnKey       string
-	btnDefKey    string
 	btnShadow    string
 	input        string
 	inputArrow   string
@@ -186,6 +197,7 @@ type uiTheme struct {
 	winIconHot   string
 	winDrag      string
 	gutter       string
+	editorSel    string
 }
 
 var classicTheme = uiTheme{
@@ -205,8 +217,6 @@ var classicTheme = uiTheme{
 	panelHint:    "c8 on_c7",
 	btn:          "black on_green",
 	btnDef:       "bold white on_green",
-	btnKey:       "bold yellow on_green",
-	btnDefKey:    "bold yellow on_green",
 	btnShadow:    "black on_c7",
 	input:        "bold white on_blue",
 	inputArrow:   "bold green on_blue",
@@ -220,6 +230,7 @@ var classicTheme = uiTheme{
 	winIconHot:   "bold green",
 	winDrag:      "bold green",
 	gutter:       "c7",
+	editorSel:    "c232 on_c7",
 }
 
 var darkTheme = uiTheme{
@@ -239,8 +250,6 @@ var darkTheme = uiTheme{
 	panelHint:    "c245 on_c236",
 	btn:          "c252 on_c238",
 	btnDef:       "c232 on_c255",
-	btnKey:       "bold white on_c238",
-	btnDefKey:    "c232 on_c255",
 	btnShadow:    "c233 on_c236",
 	input:        "bold white on_c234",
 	inputArrow:   "bold white on_c234",
@@ -254,6 +263,7 @@ var darkTheme = uiTheme{
 	winIconHot:   "bold white",
 	winDrag:      "bold green",
 	gutter:       "c244",
+	editorSel:    "c232 on_c255",
 }
 
 func isDarkMode() bool {
@@ -570,6 +580,8 @@ func drawwin(v *editorWin, hot bool) {
 	}
 
 	synOn := cfg != nil && cfg.SyntaxEnabled && lang != "text"
+	selStart, selEnd, selOk := selectionBounds(v)
+	selSt := style(th.editorSel)
 	for i := 0; i < vh; i++ {
 		lineIdx := v.top + i
 		if lineIdx >= len(v.lines) {
@@ -582,25 +594,37 @@ func drawwin(v *editorWin, hot bool) {
 		}
 		line := v.lines[lineIdx]
 		rs := []rune(line)
-		if v.lft >= len(rs) {
-			continue
-		}
-		end := min(len(rs), v.lft+vw)
-		if !synOn {
-			putText(screenR, v.c+1+gw, string(rs[v.lft:end]), normSt)
-			continue
-		}
-		roles := lineRoles(v, lineIdx, lang)
-		for col := v.lft; col < end; col++ {
-			role := RoleNormal
-			if col < len(roles) {
-				role = roles[col]
+		if v.lft < len(rs) {
+			end := min(len(rs), v.lft+vw)
+			lineHasSel := selOk && lineIdx >= selStart.row && lineIdx <= selEnd.row
+			if !synOn && !lineHasSel {
+				putText(screenR, v.c+1+gw, string(rs[v.lft:end]), normSt)
+			} else {
+				var roles []TokenRole
+				if synOn {
+					roles = lineRoles(v, lineIdx, lang)
+				}
+				for col := v.lft; col < end; col++ {
+					ch := rs[col]
+					if ch < 32 {
+						ch = ' '
+					}
+					st := normSt
+					if selOk && isSelectedCell(selStart, selEnd, lineIdx, col) {
+						st = selSt
+					} else if synOn {
+						role := RoleNormal
+						if col < len(roles) {
+							role = roles[col]
+						}
+						st = getRoleStyle(role)
+					}
+					back[screenR*cols+v.c+1+gw+(col-v.lft)] = cell{ch, st}
+				}
 			}
-			ch := rs[col]
-			if ch < 32 {
-				ch = ' '
-			}
-			back[screenR*cols+v.c+1+gw+(col-v.lft)] = cell{ch, getRoleStyle(role)}
+		}
+		if selOk && lineIdx >= selStart.row && lineIdx < selEnd.row && len(rs) >= v.lft && len(rs) < v.lft+vw {
+			back[screenR*cols+v.c+1+gw+(len(rs)-v.lft)] = cell{' ', selSt}
 		}
 	}
 
@@ -950,13 +974,10 @@ func drawbtn(r, c int, lbl string, def bool) int {
 	s := "  " + lbl + "  "
 	bw := runeLen(s)
 	st := style(th.btn)
-	kst := style(th.btnKey)
 	if def {
 		st = style(th.btnDef)
-		kst = style(th.btnDefKey)
 	}
 	putText(r, c, s, st)
-	putText(r, c+2, runeAt(lbl, 0), kst)
 	sh := style(th.btnShadow)
 	putText(r, c+bw, "▄", sh)
 	putText(r+1, c+1, strings.Repeat("▀", bw), sh)
@@ -966,43 +987,50 @@ func drawbtn(r, c int, lbl string, def bool) int {
 func ask(ttl, lbl, init string) (string, bool) {
 	s := init
 	p := runeLen(s)
+	focus := 0 // 0: input, 1: OK, 2: Cancel
 	for {
 		draw()
+		hideCurs()
 		th := curTheme()
 		w := min(cols-4, max(44, runeLen(lbl)+6))
 		r := rows/2 - 4
 		c := (cols - w) / 2
 		panel(r, c, 8, w, ttl)
-		putText(r+2, c+2, runeSlice(lbl, 0, w-4), style(th.panelFill))
+		lblSt := style(th.panelFill)
+		if focus == 0 {
+			lblSt = style(th.hdrActive)
+		}
+		putText(r+2, c+2, runeSlice(lbl, 0, w-4), lblSt)
 		iw := w - 4
 		vo := max(0, p-(iw-2))
-		putText(r+3, c+2, runePad(runeSlice(s, vo), iw), style(th.input))
-		if vo > 0 {
-			putText(r+3, c+2, "◄", style(th.inputArrow))
-		}
-		if runeLen(s)-vo > iw {
-			putText(r+3, c+2+iw-1, "►", style(th.inputArrow))
-		}
+		drawInputField(r+3, c+2, iw, s, p, focus == 0)
 		okc := c + w - 22
 		cnc := c + w - 13
-		okw := drawbtn(r+5, okc, "OK", true)
-		cnw := drawbtn(r+5, cnc, "Cancel", false)
-		setCurs(r+3, c+2+p-vo)
+		okw := drawbtn(r+5, okc, "OK", focus != 2)
+		cnw := drawbtn(r+5, cnc, "Cancel", focus == 2)
 		flush()
 		k, ok := inkey(100)
 		if !ok || k == "release" || k == "drag" {
 			continue
 		}
 		switch {
-		case k == "eof":
+		case k == "eof" || k == "esc":
 			return "", false
+		case k == "tab":
+			focus = (focus + 1) % 3
+		case k == "shift-tab":
+			focus = (focus + 2) % 3
 		case k == "enter":
+			if focus == 2 {
+				return "", false
+			}
 			return s, true
-		case k == "esc":
-			return "", false
 		case k == "click":
 			if mouseR == r && mouseC >= c+2 && mouseC <= c+4 {
 				return "", false
+			} else if mouseR == r+3 && mouseC >= c+2 && mouseC < c+2+iw {
+				focus = 0
+				p = min(runeLen(s), vo+(mouseC-(c+2)))
 			} else if mouseR == r+5 && mouseC >= okc && mouseC < okc+okw {
 				return s, true
 			} else if mouseR == r+5 && mouseC >= cnc && mouseC < cnc+cnw {
@@ -1010,31 +1038,412 @@ func ask(ttl, lbl, init string) (string, bool) {
 			} else if mouseR < r || mouseR >= r+8 || mouseC < c || mouseC >= c+w {
 				return "", false
 			}
-		case k == "bs" && p > 0:
-			s = runeSlice(s, 0, p-1) + runeSlice(s, p)
-			p--
-		case k == "del":
-			s = runeSlice(s, 0, p) + runeSlice(s, p+1)
-		case k == "left":
-			p = max(0, p-1)
-		case k == "right":
-			p = min(runeLen(s), p+1)
-		case k == "home" || k == "ctrl-a":
-			p = 0
-		case k == "end" || k == "ctrl-e":
-			p = runeLen(s)
-		case k == "ctrl-u":
-			s = ""
-			p = 0
-		case runeLen(k) == 1:
-			s = runeSlice(s, 0, p) + k + runeSlice(s, p)
-			p++
+		case focus == 0:
+			editInputKey(&s, &p, k)
+		case focus >= 1 && (k == "left" || k == "right"):
+			if focus == 1 {
+				focus = 2
+			} else {
+				focus = 1
+			}
+		case focus >= 1 && k == " ":
+			if focus == 2 {
+				return "", false
+			}
+			return s, true
+		}
+	}
+}
+
+func drawInputField(r, c, iw int, s string, p int, focused bool) {
+	th := curTheme()
+	vo := max(0, p-(iw-2))
+	putText(r, c, runePad(runeSlice(s, vo), iw), style(th.input))
+	if vo > 0 {
+		putText(r, c, "◄", style(th.inputArrow))
+	}
+	if runeLen(s)-vo > iw {
+		putText(r, c+iw-1, "►", style(th.inputArrow))
+	}
+	if focused {
+		setCurs(r, c+min(iw-1, p-vo))
+	}
+}
+
+func editInputKey(s *string, p *int, k string) bool {
+	switch {
+	case k == "bs" && *p > 0:
+		*s = runeSlice(*s, 0, *p-1) + runeSlice(*s, *p)
+		*p--
+		return true
+	case k == "del":
+		*s = runeSlice(*s, 0, *p) + runeSlice(*s, *p+1)
+		return true
+	case k == "left":
+		*p = max(0, *p-1)
+		return true
+	case k == "right":
+		*p = min(runeLen(*s), *p+1)
+		return true
+	case k == "home" || k == "ctrl-a":
+		*p = 0
+		return true
+	case k == "end" || k == "ctrl-e":
+		*p = runeLen(*s)
+		return true
+	case k == "ctrl-u":
+		*s = ""
+		*p = 0
+		return true
+	case runeLen(k) == 1:
+		*s = runeSlice(*s, 0, *p) + k + runeSlice(*s, *p)
+		*p++
+		return true
+	}
+	return false
+}
+
+func findDialog(v *editorWin) {
+	if v == nil {
+		return
+	}
+	q := Q
+	if sel := selectedText(v); sel != "" && !strings.Contains(sel, "\n") {
+		q = sel
+	}
+	p := runeLen(q)
+	mc := matchCase
+	focus := 0 // 0: query, 1: match case, 2: Find Next, 3: Find Prev, 4: Cancel
+
+	runSearch := func(forward bool) {
+		if q == "" {
+			return
+		}
+		Q = q
+		matchCase = mc
+		var ok bool
+		if forward {
+			ok = findNextInWin(v, q, mc)
+		} else {
+			ok = findPrevInWin(v, q, mc)
+		}
+		if !ok {
+			say(fmt.Sprintf("Cannot find %q", q))
+		}
+	}
+
+	for {
+		draw()
+		hideCurs()
+		th := curTheme()
+		w := min(cols-4, 52)
+		if w < 30 {
+			w = max(20, cols-2)
+		}
+		h := min(rows-2, 10)
+		r := max(1, (rows-h)/2)
+		c := max(0, (cols-w)/2)
+		panel(r, c, h, w, "Find")
+
+		lblSt := style(th.panelFill)
+		if focus == 0 {
+			lblSt = style(th.hdrActive)
+		}
+		putText(r+1, c+2, runeSlice("Find what:", 0, w-4), lblSt)
+		iw := max(8, w-4)
+		drawInputField(r+2, c+2, iw, q, p, focus == 0)
+
+		mcChk := "[ ] Match case"
+		if mc {
+			mcChk = "[x] Match case"
+		}
+		mcSt := style(th.panelFill)
+		if focus == 1 {
+			mcSt = style(th.hdrActive)
+		}
+		putText(r+4, c+2, runeSlice(mcChk, 0, w-4), mcSt)
+
+		btns := []string{"Find Next", "Find Prev", "Cancel"}
+		gap := 2
+		if w < 46 {
+			gap = 1
+		}
+		bx := c + 2
+		type btnBox struct{ x0, x1 int }
+		boxes := make([]btnBox, len(btns))
+		btnY := min(r+h-3, r+6)
+		for i, lbl := range btns {
+			isDef := (focus == i+2) || (focus < 2 && i == 0)
+			bw := drawbtn(btnY, bx, lbl, isDef)
+			boxes[i] = btnBox{bx, bx + bw}
+			bx += bw + gap
+		}
+
+		putText(r+h-1, c+2, runeSlice("Tab:Next  Enter:Find Next  Esc:Cancel", 0, max(0, w-4)), style(th.panelHint))
+		flush()
+
+		k, ok := inkey(100)
+		if !ok || k == "release" || k == "drag" {
+			continue
+		}
+		switch {
+		case k == "eof" || k == "esc":
+			return
+		case k == "tab":
+			focus = (focus + 1) % 5
+		case k == "shift-tab":
+			focus = (focus + 4) % 5
+		case k == "alt-c":
+			mc = !mc
+		case k == "click":
+			if mouseR == r && mouseC >= c+2 && mouseC <= c+4 {
+				return
+			} else if mouseR < r || mouseR >= r+h || mouseC < c || mouseC >= c+w {
+				return
+			} else if mouseR == r+2 && mouseC >= c+2 && mouseC < c+2+iw {
+				focus = 0
+			} else if mouseR == r+4 && mouseC >= c+2 && mouseC < c+2+16 {
+				focus = 1
+				mc = !mc
+			} else if mouseR == btnY {
+				for i, bx := range boxes {
+					if mouseC >= bx.x0 && mouseC < bx.x1 {
+						switch i {
+						case 0:
+							runSearch(true)
+						case 1:
+							runSearch(false)
+						}
+						return
+					}
+				}
+			}
+		case k == "enter":
+			switch focus {
+			case 3:
+				runSearch(false)
+			case 4:
+				return
+			default:
+				runSearch(true)
+			}
+			return
+		case focus == 0:
+			editInputKey(&q, &p, k)
+		case focus == 1 && k == " ":
+			mc = !mc
+		case focus >= 2 && k == "left":
+			if focus > 2 {
+				focus--
+			}
+		case focus >= 2 && k == "right":
+			if focus < 4 {
+				focus++
+			}
+		case focus >= 2 && k == " ":
+			switch focus {
+			case 3:
+				runSearch(false)
+			case 4:
+				return
+			default:
+				runSearch(true)
+			}
+			return
+		}
+	}
+}
+
+func replaceDialog(v *editorWin) {
+	if v == nil {
+		return
+	}
+	q := Q
+	if sel := selectedText(v); sel != "" && !strings.Contains(sel, "\n") {
+		q = sel
+	}
+	rep := R
+	pQ := runeLen(q)
+	pR := runeLen(rep)
+	mc := matchCase
+	focus := 0 // 0: find, 1: replace, 2: match case, 3: Find Next, 4: Replace, 5: Replace All, 6: Cancel
+
+	doFindNext := func() {
+		if q == "" {
+			return
+		}
+		Q = q
+		R = rep
+		matchCase = mc
+		if !findNextInWin(v, q, mc) {
+			say(fmt.Sprintf("Cannot find %q", q))
+		}
+	}
+	doReplace := func() {
+		if q == "" {
+			return
+		}
+		Q = q
+		R = rep
+		matchCase = mc
+		if !replaceCurrentInWin(v, q, rep, mc) {
+			say(fmt.Sprintf("Cannot find %q", q))
+		}
+	}
+	doReplaceAll := func() {
+		if q == "" {
+			return
+		}
+		Q = q
+		R = rep
+		matchCase = mc
+		cnt := replaceAllInWin(v, q, rep, mc)
+		say(fmt.Sprintf("Replaced %d occurrence(s)", cnt))
+	}
+
+	for {
+		draw()
+		hideCurs()
+		th := curTheme()
+		w := min(cols-2, 62)
+		if w < 30 {
+			w = max(20, cols-2)
+		}
+		h := min(rows-2, 13)
+		r := max(1, (rows-h)/2)
+		c := max(0, (cols-w)/2)
+		panel(r, c, h, w, "Replace")
+
+		iw := max(8, w-4)
+		lbl1St := style(th.panelFill)
+		if focus == 0 {
+			lbl1St = style(th.hdrActive)
+		}
+		putText(r+1, c+2, runeSlice("Find what:", 0, w-4), lbl1St)
+		drawInputField(r+2, c+2, iw, q, pQ, focus == 0)
+
+		lbl2St := style(th.panelFill)
+		if focus == 1 {
+			lbl2St = style(th.hdrActive)
+		}
+		putText(r+3, c+2, runeSlice("Replace with:", 0, w-4), lbl2St)
+		drawInputField(r+4, c+2, iw, rep, pR, focus == 1)
+
+		mcChk := "[ ] Match case"
+		if mc {
+			mcChk = "[x] Match case"
+		}
+		mcSt := style(th.panelFill)
+		if focus == 2 {
+			mcSt = style(th.hdrActive)
+		}
+		putText(r+6, c+2, runeSlice(mcChk, 0, w-4), mcSt)
+
+		btns := []string{"Find Next", "Replace", "Replace All", "Cancel"}
+		gap := 2
+		if w < 60 {
+			gap = 1
+		}
+		bx := c + 2
+		type btnBox struct{ x0, x1 int }
+		boxes := make([]btnBox, len(btns))
+		btnY := min(r+h-3, r+8)
+		for i, lbl := range btns {
+			isDef := (focus == i+3) || (focus < 3 && i == 0)
+			bw := drawbtn(btnY, bx, lbl, isDef)
+			boxes[i] = btnBox{bx, bx + bw}
+			bx += bw + gap
+		}
+
+		putText(r+h-1, c+2, runeSlice("Tab:Next  Enter:Action  Esc:Cancel", 0, max(0, w-4)), style(th.panelHint))
+		flush()
+
+		k, ok := inkey(100)
+		if !ok || k == "release" || k == "drag" {
+			continue
+		}
+		switch {
+		case k == "eof" || k == "esc":
+			return
+		case k == "tab":
+			focus = (focus + 1) % 7
+		case k == "shift-tab":
+			focus = (focus + 6) % 7
+		case k == "alt-c":
+			mc = !mc
+		case k == "click":
+			if mouseR == r && mouseC >= c+2 && mouseC <= c+4 {
+				return
+			} else if mouseR < r || mouseR >= r+h || mouseC < c || mouseC >= c+w {
+				return
+			} else if mouseR == r+2 && mouseC >= c+2 && mouseC < c+2+iw {
+				focus = 0
+			} else if mouseR == r+4 && mouseC >= c+2 && mouseC < c+2+iw {
+				focus = 1
+			} else if mouseR == r+6 && mouseC >= c+2 && mouseC < c+2+16 {
+				focus = 2
+				mc = !mc
+			} else if mouseR == btnY {
+				for i, bx := range boxes {
+					if mouseC >= bx.x0 && mouseC < bx.x1 {
+						focus = i + 3
+						switch i {
+						case 0:
+							doFindNext()
+						case 1:
+							doReplace()
+						case 2:
+							doReplaceAll()
+						case 3:
+							return
+						}
+						break
+					}
+				}
+			}
+		case k == "enter":
+			switch focus {
+			case 4:
+				doReplace()
+			case 5:
+				doReplaceAll()
+			case 6:
+				return
+			default:
+				doFindNext()
+			}
+		case focus == 0:
+			editInputKey(&q, &pQ, k)
+		case focus == 1:
+			editInputKey(&rep, &pR, k)
+		case focus == 2 && k == " ":
+			mc = !mc
+		case focus >= 3 && k == "left":
+			if focus > 3 {
+				focus--
+			}
+		case focus >= 3 && k == "right":
+			if focus < 6 {
+				focus++
+			}
+		case focus >= 3 && k == " ":
+			switch focus {
+			case 4:
+				doReplace()
+			case 5:
+				doReplaceAll()
+			case 6:
+				return
+			default:
+				doFindNext()
+			}
 		}
 	}
 }
 
 // ynCancel returns 1 for Yes, 0 for No, -1 for Cancel/Esc.
 func ynCancel(q string) int {
+	focus := 0 // 0: Yes, 1: No, 2: Cancel
 	for {
 		draw()
 		hideCurs()
@@ -1045,21 +1454,34 @@ func ynCancel(q string) int {
 		panel(r, c, 7, w, "Confirm")
 		putText(r+2, c+2, runeSlice(q, 0, w-4), style(th.panelFill))
 		bx := c + w/2 - 16
-		yw := drawbtn(r+4, bx, "Yes", true)
-		nw := drawbtn(r+4, bx+10, "No", false)
-		cw := drawbtn(r+4, bx+19, "Cancel", false)
+		yw := drawbtn(r+4, bx, "Yes", focus == 0)
+		nw := drawbtn(r+4, bx+10, "No", focus == 1)
+		cw := drawbtn(r+4, bx+19, "Cancel", focus == 2)
 		flush()
 		k, ok := inkey(100)
-		if !ok {
+		if !ok || k == "release" || k == "drag" {
 			continue
 		}
 		switch k {
-		case "y", "Y", "enter":
+		case "y", "Y":
 			return 1
 		case "n", "N":
 			return 0
 		case "esc", "eof", "ctrl-c":
 			return -1
+		case "tab", "right":
+			focus = (focus + 1) % 3
+		case "shift-tab", "left":
+			focus = (focus + 2) % 3
+		case "enter", " ":
+			switch focus {
+			case 1:
+				return 0
+			case 2:
+				return -1
+			default:
+				return 1
+			}
 		case "click":
 			if mouseR == r && mouseC >= c+2 && mouseC <= c+4 {
 				return -1
@@ -1642,9 +2064,37 @@ func openFileDialog() {
 		case k == "eof" || k == "esc":
 			return
 		case k == "tab":
-			pane = (pane + 1) % 4
+			switch pane {
+			case 0:
+				pane = 1
+			case 1:
+				pane = 2
+			case 2:
+				pane = 3
+				btnIdx = 0
+			case 3:
+				if btnIdx == 0 {
+					btnIdx = 1
+				} else {
+					pane = 0
+				}
+			}
 		case k == "shift-tab":
-			pane = (pane + 3) % 4
+			switch pane {
+			case 0:
+				pane = 3
+				btnIdx = 1
+			case 1:
+				pane = 0
+			case 2:
+				pane = 1
+			case 3:
+				if btnIdx == 1 {
+					btnIdx = 0
+				} else {
+					pane = 2
+				}
+			}
 		case k == "up" || k == "wheelup":
 			if k == "wheelup" && mouseC >= c+2 && mouseC < sepC {
 				moveLeftIdx(-1)
@@ -1754,7 +2204,7 @@ func openFileDialog() {
 				fileInput = ""
 				p = 0
 			}
-		case k == "enter":
+		case k == "enter" || (pane == 3 && k == " "):
 			switch pane {
 			case 0:
 				if leftIdx >= 0 && leftIdx < len(folders) && !folders[leftIdx].isSep {
@@ -2139,9 +2589,33 @@ func configDialog() {
 		case "eof", "esc":
 			return
 		case "tab":
-			pane = (pane + 1) % 3
+			switch pane {
+			case 0:
+				pane = 1
+			case 1:
+				pane = 2
+				btnIdx = 0
+			case 2:
+				if btnIdx < len(btns)-1 {
+					btnIdx++
+				} else {
+					pane = 0
+				}
+			}
 		case "shift-tab":
-			pane = (pane + 2) % 3
+			switch pane {
+			case 0:
+				pane = 2
+				btnIdx = len(btns) - 1
+			case 1:
+				pane = 0
+			case 2:
+				if btnIdx > 0 {
+					btnIdx--
+				} else {
+					pane = 1
+				}
+			}
 		case "up", "wheelup":
 			if pane == 0 {
 				extIdx = max(0, extIdx-1)
@@ -2173,18 +2647,21 @@ func configDialog() {
 			}
 		case "a", "A":
 			addExtension()
-		case " ":
-			if pane == 1 {
-				cycleRoleColor(tgt, roleOrder[roleIdx], 1)
-			} else if pane == 2 {
-				k = "enter"
-			}
 		case "d", "D":
 			setDarkMode(work, !work.DarkMode)
 		case "s", "S":
 			work.SyntaxEnabled = !work.SyntaxEnabled
 		case "l", "L":
 			work.LineNumbers = !work.LineNumbers
+		case " ":
+			if pane == 1 {
+				cycleRoleColor(tgt, roleOrder[roleIdx], 1)
+				break
+			}
+			if pane != 2 {
+				break
+			}
+			fallthrough
 		case "enter":
 			if pane == 2 {
 				switch btnIdx {
@@ -2398,6 +2875,9 @@ func mouse(k string) {
 	hh := max(5, rows-3)
 	if k == "release" {
 		if DRG != nil {
+			if DRG.mode == "sel" {
+				normalizeSelection(DRG.v)
+			}
 			ensureVisible(DRG.v)
 			DRG = nil
 		}
@@ -2406,10 +2886,16 @@ func mouse(k string) {
 	if k == "drag" {
 		if DRG != nil {
 			v := DRG.v
-			if DRG.mode == "move" {
+			switch DRG.mode {
+			case "move":
 				v.r = max(1, min(r-DRG.dr, 1+hh-v.h))
 				v.c = max(0, min(c-DRG.dc, cols-v.w))
-			} else {
+			case "sel":
+				gw := gutterWidth(v)
+				v.row = min(len(v.lines)-1, max(0, v.top+(r-v.r-1)))
+				v.col = min(runeLen(v.lines[v.row]), max(0, v.lft+(c-v.c-1-gw)))
+				ensureVisible(v)
+			default:
 				if DRG.ew {
 					v.w = max(16, min(c+DRG.dc-v.c+1, cols-v.c))
 				}
@@ -2500,10 +2986,14 @@ func mouse(k string) {
 		v.zm = false
 		DRG = &dragState{v: v, mode: "size", dc: dc, dl: dl, ew: ew, el: el, eh: eh}
 	} else {
-		// Click inside editor area places cursor
+		// Click inside editor area places cursor and starts drag selection
 		gw := gutterWidth(v)
 		v.row = min(len(v.lines)-1, max(0, v.top+(r-v.r-1)))
 		v.col = min(runeLen(v.lines[v.row]), max(0, v.lft+(c-v.c-1-gw)))
+		v.selActive = true
+		v.selR = v.row
+		v.selC = v.col
+		DRG = &dragState{v: v, mode: "sel"}
 		ensureVisible(v)
 	}
 }
@@ -2559,41 +3049,63 @@ func act(a string) {
 		if v != nil {
 			popUndo(v)
 		}
+	case "redo":
+		if v != nil {
+			popRedo(v)
+		}
 	case "cut":
 		if v != nil {
-			cutLine(v)
+			cutSelection(v)
 		}
 	case "copy":
 		if v != nil {
-			copyLine(v)
+			copySelection(v)
 		}
 	case "paste":
 		if v != nil {
 			pasteClipboard(v)
 		}
-	case "search":
-		if v == nil {
-			return
+	case "delete":
+		if v != nil {
+			deleteChar(v)
 		}
-		if ans, ok := ask("Search", "Search string:", Q); ok {
-			if ans != "" {
-				Q = ans
-			}
-			if Q != "" && !searchInWin(v, Q) {
-				say(fmt.Sprintf("%q not found", Q))
-			}
+	case "selectall":
+		if v != nil {
+			selectAll(v)
+		}
+	case "timedate":
+		if v != nil {
+			insertTimeDate(v)
+		}
+	case "search":
+		if v != nil {
+			findDialog(v)
 		}
 	case "findnext":
-		if v != nil && Q != "" {
-			if !searchInWin(v, Q) {
-				say(fmt.Sprintf("%q not found", Q))
+		if v != nil {
+			if Q == "" {
+				findDialog(v)
+			} else if !findNextInWin(v, Q, matchCase) {
+				say(fmt.Sprintf("Cannot find %q", Q))
 			}
+		}
+	case "findprev":
+		if v != nil {
+			if Q == "" {
+				findDialog(v)
+			} else if !findPrevInWin(v, Q, matchCase) {
+				say(fmt.Sprintf("Cannot find %q", Q))
+			}
+		}
+	case "replace":
+		if v != nil {
+			replaceDialog(v)
 		}
 	case "goto":
 		if v == nil {
 			return
 		}
-		if ans, ok := ask("Go to Line", "Enter line number:", ""); ok {
+		if ans, ok := ask("Go To Line", "Line number:", ""); ok {
 			if n, err := strconv.Atoi(strings.TrimSpace(ans)); err == nil {
 				gotoLine(v, n)
 			}
@@ -2682,7 +3194,7 @@ func act(a string) {
 	case "about":
 		note("About", []string{
 			fmt.Sprintf("  nanoy %s, by David Levinson", ver),
-			"  A multi-window nano editor with Borland C / Turbo Vision UI.",
+			"  A multi-window text editor with Borland C / Turbo Vision UI.",
 			"",
 			"  Syntax highlighting: Python, Bash, C/C++, Go, Rust, TypeScript, JS.",
 			"  User config overrides: " + configPath(),
@@ -2701,7 +3213,7 @@ func handleEditorKey(k string) {
 	}
 	vh, _ := innerDims(v)
 	switch k {
-	case "ctrl-x":
+	case "ctrl-w":
 		act("close")
 	case "ctrl-q":
 		act("quit")
@@ -2709,24 +3221,32 @@ func handleEditorKey(k string) {
 		act("writeout")
 	case "ctrl-s":
 		act("save")
-	case "ctrl-k":
-		act("cut")
-	case "ctrl-u":
-		act("paste")
-	case "ctrl-w":
-		act("search")
-	case "ctrl-c":
-		act("pos")
 	case "ctrl-z":
 		act("undo")
-	case "ctrl-l":
-		act("redraw")
-	case "alt-g":
+	case "ctrl-y", "ctrl-shift-z":
+		act("redo")
+	case "ctrl-x":
+		act("cut")
+	case "ctrl-c":
+		act("copy")
+	case "ctrl-v":
+		act("paste")
+	case "ctrl-a":
+		act("selectall")
+	case "ctrl-f":
+		act("search")
+	case "ctrl-h":
+		act("replace")
+	case "ctrl-g", "alt-g":
 		act("goto")
 	case "ctrl-n", "alt-w":
 		act("findnext")
-	case "alt-6":
-		act("copy")
+	case "shift-f8", "alt-p":
+		act("findprev")
+	case "ctrl-l":
+		act("redraw")
+	case "alt-c":
+		act("pos")
 	case "alt-m":
 		act("move")
 	case "alt-f":
@@ -2746,22 +3266,57 @@ func handleEditorKey(k string) {
 			act(m)
 		}
 	case "up":
+		clearSelection(v)
 		if v.row > 0 {
 			v.row--
 			ensureVisible(v)
 		}
+	case "shift-up":
+		setSelectionAnchor(v)
+		if v.row > 0 {
+			v.row--
+			ensureVisible(v)
+		}
+		normalizeSelection(v)
 	case "down":
+		clearSelection(v)
 		if v.row < len(v.lines)-1 {
 			v.row++
 			ensureVisible(v)
 		}
-	case "pgup", "ctrl-y":
+	case "shift-down":
+		setSelectionAnchor(v)
+		if v.row < len(v.lines)-1 {
+			v.row++
+			ensureVisible(v)
+		}
+		normalizeSelection(v)
+	case "pgup":
+		clearSelection(v)
 		v.row = max(0, v.row-max(1, vh-1))
 		ensureVisible(v)
-	case "pgdn", "ctrl-v":
+	case "shift-pgup":
+		setSelectionAnchor(v)
+		v.row = max(0, v.row-max(1, vh-1))
+		ensureVisible(v)
+		normalizeSelection(v)
+	case "pgdn":
+		clearSelection(v)
 		v.row = min(len(v.lines)-1, v.row+max(1, vh-1))
 		ensureVisible(v)
+	case "shift-pgdn":
+		setSelectionAnchor(v)
+		v.row = min(len(v.lines)-1, v.row+max(1, vh-1))
+		ensureVisible(v)
+		normalizeSelection(v)
 	case "left":
+		if s, _, ok := selectionBounds(v); ok {
+			v.row, v.col = s.row, s.col
+			clearSelection(v)
+			ensureVisible(v)
+			return
+		}
+		clearSelection(v)
 		if v.col > 0 {
 			v.col--
 		} else if v.row > 0 {
@@ -2769,7 +3324,24 @@ func handleEditorKey(k string) {
 			v.col = runeLen(v.lines[v.row])
 		}
 		ensureVisible(v)
+	case "shift-left":
+		setSelectionAnchor(v)
+		if v.col > 0 {
+			v.col--
+		} else if v.row > 0 {
+			v.row--
+			v.col = runeLen(v.lines[v.row])
+		}
+		ensureVisible(v)
+		normalizeSelection(v)
 	case "right":
+		if _, e, ok := selectionBounds(v); ok {
+			v.row, v.col = e.row, e.col
+			clearSelection(v)
+			ensureVisible(v)
+			return
+		}
+		clearSelection(v)
 		if v.col < runeLen(v.lines[v.row]) {
 			v.col++
 		} else if v.row < len(v.lines)-1 {
@@ -2777,18 +3349,74 @@ func handleEditorKey(k string) {
 			v.col = 0
 		}
 		ensureVisible(v)
-	case "home", "ctrl-a":
+	case "shift-right":
+		setSelectionAnchor(v)
+		if v.col < runeLen(v.lines[v.row]) {
+			v.col++
+		} else if v.row < len(v.lines)-1 {
+			v.row++
+			v.col = 0
+		}
+		ensureVisible(v)
+		normalizeSelection(v)
+	case "ctrl-left":
+		clearSelection(v)
+		moveWordLeft(v)
+	case "ctrl-shift-left":
+		setSelectionAnchor(v)
+		moveWordLeft(v)
+		normalizeSelection(v)
+	case "ctrl-right":
+		clearSelection(v)
+		moveWordRight(v)
+	case "ctrl-shift-right":
+		setSelectionAnchor(v)
+		moveWordRight(v)
+		normalizeSelection(v)
+	case "home":
+		clearSelection(v)
 		v.col = 0
 		ensureVisible(v)
-	case "end", "ctrl-e":
+	case "shift-home":
+		setSelectionAnchor(v)
+		v.col = 0
+		ensureVisible(v)
+		normalizeSelection(v)
+	case "end":
+		clearSelection(v)
 		v.col = runeLen(v.lines[v.row])
 		ensureVisible(v)
+	case "shift-end":
+		setSelectionAnchor(v)
+		v.col = runeLen(v.lines[v.row])
+		ensureVisible(v)
+		normalizeSelection(v)
+	case "ctrl-home":
+		clearSelection(v)
+		v.row, v.col = 0, 0
+		ensureVisible(v)
+	case "ctrl-shift-home":
+		setSelectionAnchor(v)
+		v.row, v.col = 0, 0
+		ensureVisible(v)
+		normalizeSelection(v)
+	case "ctrl-end":
+		clearSelection(v)
+		v.row = len(v.lines) - 1
+		v.col = runeLen(v.lines[v.row])
+		ensureVisible(v)
+	case "ctrl-shift-end":
+		setSelectionAnchor(v)
+		v.row = len(v.lines) - 1
+		v.col = runeLen(v.lines[v.row])
+		ensureVisible(v)
+		normalizeSelection(v)
 	case "enter":
 		splitLine(v)
 	case "bs":
 		backspace(v)
 	case "del":
-		deleteChar(v)
+		act("delete")
 	case "tab":
 		insertTab(v)
 	default:

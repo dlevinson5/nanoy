@@ -1,6 +1,6 @@
 # nanoy
 
-**nanoy** is a multi-window terminal text editor written in **100% pure Go** (`CGO_ENABLED=0`, zero external dependencies).  `nanoy` preserves classic `nano` editing shortcuts while refactoring the interface into a **Borland C++ / Turbo Vision 2.0** style windowing environment inspired by [`screeny`](https://github.com/dlevinson5/screeny).
+**nanoy** is a multi-window terminal text editor written in **100% pure Go** (`CGO_ENABLED=0`, zero external dependencies).  `nanoy` combines familiar **Windows Notepad** editing shortcuts and text selection with a **Borland C++ / Turbo Vision 2.0** style windowing environment inspired by [`screeny`](https://github.com/dlevinson5/screeny).
 
 You can open, tile, cascade, move, resize, and edit multiple files simultaneously, with mouse support, built-in syntax highlighting, and a live color configuration dialog backed by `~/.nanoy`.
 
@@ -10,12 +10,14 @@ You can open, tile, cascade, move, resize, and edit multiple files simultaneousl
 
 - **Pure Go, zero dependencies**: Compiles to a single static binary (`CGO_ENABLED=0`) for Linux, Raspberry Pi, and macOS.
 - **Multi-file Borland C / Turbo Vision UI (Dark Mode by default)**:
-  - Sleek dark grey Dark Mode interface enabled by default (toggleable to the classic blue/silver Turbo Vision theme via **Options → Dark mode** or `D` in `F12`).
+  - Sleek dark grey Dark Mode interface enabled by default (toggleable to the classic dark-blue/silver Turbo Vision theme via **Options → Dark mode** or `D` in `F12`).
   - Top dropdown menu bar (`File`, `Edit`, `Window`, `Options`, `Help`), desktop stipple, 256-color drop shadows, bottom open-file tab strip, and clickable function-key bar.
   - Overlapping, movable, resizable, zoomable (`F11`), tiled (`F9`), and cascaded editor windows.
-  - Full SGR mouse support: click to focus & place cursor, drag title bars to move, drag edges or `└─`/`─┘` grips to resize, `[■]` close / `[↑]` zoom buttons, scroll wheel, clickable tabs and menus.
-- **Classic `nano` editing**:
-  - `Ctrl-O` Write Out / Save As, `Ctrl-X` Close window (with save prompt; exits when the last window closes), `Ctrl-K` Cut line, `Ctrl-U` Paste (shared across open windows), `Ctrl-W` Search, `Ctrl-N` Find next, `Alt-G` Go to line, `Ctrl-C` Cursor position, `Ctrl-Z` Undo.
+  - Full SGR mouse support: click & drag to select text, drag title bars to move, drag edges or `└─`/`─┘` grips to resize, `[■]` close / `[↑]` zoom buttons, scroll wheel, clickable tabs and menus.
+- **Windows Notepad-style editing & text selection**:
+  - Multi-step `Ctrl-Z` Undo and `Ctrl-Y` (`Ctrl-Shift-Z`) Redo, `Ctrl-X` Cut, `Ctrl-C` Copy, `Ctrl-V` Paste (shared across open windows), `Del` Delete, `Ctrl-A` Select all, and **Edit → Time/Date**.
+  - Full keyboard & mouse text selection (`Shift` + arrows/`Home`/`End`/`PgUp`/`PgDn`, `Ctrl-Shift` + `Left`/`Right`/`Home`/`End`, and mouse click-and-drag).
+  - **Find** (`Ctrl-F`, `Ctrl-N` / `Alt-W` Find next, `Shift-F8` / `Alt-P` Find previous) and **Replace** (`Ctrl-H`, with Match case, Replace, and Replace All) dialogs, plus `Ctrl-G` Go To line and `Ctrl-S` Save / `Ctrl-O` Save as... / `Ctrl-W` Close window.
 - **Built-in Syntax Highlighting**:
   - Supports **Python** (`.py`, `.pyw`, `.pyi`), **Bash** (`.sh`, `.bash`, `.zsh`, `.bashrc`, `.zshrc`, plus `#!` shebangs), **C / C++** (`.c`, `.h`, `.cpp`, `.cc`, `.cxx`, `.hpp`, `.hh`, `.hxx`), **Go** (`.go`), **Rust** (`.rs`), **TypeScript** (`.ts`, `.tsx`, `.mts`, `.cts`), and **JavaScript** (`.js`, `.jsx`, `.mjs`, `.cjs`).
 - **Bundled Base Config + `~/.nanoy` Overrides + Live Color Dialog (`F12`)**:
@@ -195,16 +197,28 @@ nanoy -h                    # print CLI usage
 
 ### Keyboard Shortcuts
 
-- **Classic `nano` keys**:
-  - `Ctrl-O`: Write Out / Save As
-  - `Ctrl-X`: Close current window (prompts to save if modified; exits when last window closes)
-  - `Ctrl-K`: Cut current line to shared clipboard
-  - `Ctrl-U`: Paste clipboard at cursor line
-  - `Ctrl-W`: Search text (`Ctrl-N` or `Alt-W`: Find next)
-  - `Alt-G`: Go to line number
-  - `Ctrl-C`: Show cursor line/column and detected language
-  - `Ctrl-A` / `Home`, `Ctrl-E` / `End`, `Ctrl-Y` / `PgUp`, `Ctrl-V` / `PgDn`
-  - `Ctrl-Z`: Undo, `Alt-6`: Copy line
+- **Edit shortcuts (Windows Notepad style)**:
+  - `Ctrl-Z`: Undo
+  - `Ctrl-Y` / `Ctrl-Shift-Z`: Redo
+  - `Ctrl-X`: Cut selection (or current line if nothing is selected) to shared clipboard
+  - `Ctrl-C`: Copy selection (or current line if nothing is selected) to shared clipboard
+  - `Ctrl-V`: Paste clipboard at cursor (replaces selection if active)
+  - `Del`: Delete selection or character at cursor
+  - `Ctrl-A`: Select all
+  - `Ctrl-F` / `F8`: Find... (`Match case`, `Find Next`, `Find Prev`)
+  - `Ctrl-N` / `Alt-W`: Find next
+  - `Shift-F8` / `Alt-P`: Find previous
+  - `Ctrl-H`: Replace... (`Find what`, `Replace with`, `Find Next`, `Replace`, `Replace All`, `Match case`)
+  - `Ctrl-G` / `Alt-G`: Go To line number
+  - **Edit → Time/Date**: Insert current time/date at cursor
+  - `Shift` + `↑`/`↓`/`←`/`→`/`Home`/`End`/`PgUp`/`PgDn`: Extend text selection
+  - `Ctrl` + `←`/`→`/`Home`/`End` (and `Ctrl-Shift` + `←`/`→`/`Home`/`End`): Move / select by word or document start/end
+- **File & Navigation keys**:
+  - `Ctrl-S`: Save (`F7`: Quick Save)
+  - `Ctrl-O`: Save as...
+  - `Ctrl-W`: Close current window (prompts to save if modified; exits when last window closes)
+  - `Ctrl-Q`: Exit all
+  - `Alt-C`: Show cursor line/column and detected language
 - **Window & IDE keys**:
   - `F1`: Help
   - `F2`: New empty buffer window
@@ -212,7 +226,7 @@ nanoy -h                    # print CLI usage
   - `F5`: Open file list picker
   - `F6`: Open file / browse directory
   - `F7`: Quick Save
-  - `F8`: Search
+  - `F8`: Find...
   - `F9`: Tile windows in grid
   - `F10`: Open menu bar (`Alt-F`, `Alt-E`, `Alt-O`, `Alt-H`)
   - `F11`: Zoom / restore active window

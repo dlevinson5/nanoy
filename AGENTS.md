@@ -67,11 +67,11 @@ Always run `make test && make build` before reporting work complete.
    - **Do NOT use `bold black` on light backgrounds**: Terminal emulators such as macOS Terminal / iTerm2 often render `bold black` as dark grey when "Use bright colors for bold text" is enabled. Use `c232 on_c255` for crisp dark text on bright white backgrounds.
    - **Preserve Classic Mode (`classicTheme`)**: Keep the authentic Turbo Vision blue/silver/cyan/green look intact when `dark_mode: false`. Use `setDarkMode(cfg, on)` so toggling preserves custom non-default user `Background` and `Comment` values.
    - **Live preview support**: Any dialog or UI that previews Dark Mode changes before saving must use `previewDarkMode` and `curTheme()` / `isDarkMode()`.
-   - **Menu bars & dropdowns**: Do **not** highlight the first letter of menu bar or dropdown labels (labels render with uniform `barSt`, `menuBoxSt`, or `menuSelSt`), while keeping single-key selection active inside `domenu`. Dialog pushbuttons (`drawbtn`) *do* highlight their first character with `btnKey`/`btnDefKey`.
+   - **Menu bars, dropdowns & buttons**: Do **not** highlight the first letter of menu bar labels, dropdown labels, or dialog pushbuttons (`drawbtn` renders labels uniformly with `btn`/`btnDef`), while keeping single-key selection active inside `domenu`.
    - **Consistent window & modal chrome**:
      - Active editor windows use double-line box drawing (`fa`: `╔═╗║╚╝`) with `[■]`, `[↑]`/`[↕]`, and `└─`/`─┘` grips; inactive windows use single-line (`fi`: `┌─┐│└┘`); moving/resizing windows use single-line green (`winDrag`).
      - Modals use `panel(r, c, h, w, title)`, 256-color `shadow(...)` (`shadeRect` 0.5), and `drawbtn(...)` with `btnShadow` half-blocks (`▄`, `▀`).
-     - Dialogs must remain usable down to modest terminal sizes (clamp `w`/`h` against `cols`/`rows`) and support both keyboard (`Tab`/`Shift-Tab`, arrows, `Enter`, `Esc`) and SGR mouse clicks/scroll.
+     - Dialogs must remain usable down to modest terminal sizes (clamp `w`/`h` against `cols`/`rows`) and support both keyboard (`Tab`/`Shift-Tab` across all controls/buttons, arrows, `Enter`, `Esc`) and SGR mouse clicks/scroll.
 
 5. **Keybinding & Conflict Awareness**:
    - Note existing global bindings in `handleEditorKey` and `fkMap`:

@@ -85,8 +85,8 @@ func TestTermDecodeAndStyles(t *testing.T) {
 		t.Fatal("expected shadeStyle to darken style")
 	}
 	// Key decoding
-	ks := decode([]byte("\x1bg\x1bW\x1b[A\x1b[24~\x1b[<0;5;3M"))
-	want := []string{"alt-g", "alt-w", "up", "f12", "\x00click;2;4"}
+	ks := decode([]byte("\x1bg\x1bW\x1b[A\x1b[24~\x1b[<0;5;3M\x08\x7f\x1b[1;2C\x1b[19;2~\x1b[1;6C"))
+	want := []string{"alt-g", "alt-w", "up", "f12", "\x00click;2;4", "ctrl-h", "bs", "shift-right", "shift-f8", "ctrl-shift-right"}
 	if len(ks) != len(want) {
 		t.Fatalf("decode got %q want %q", ks, want)
 	}
@@ -236,33 +236,100 @@ func TestEditorOperations(t *testing.T) {
 		t.Fatal("expected dirty=true")
 	}
 
-	// Cut & paste line
-	v.row = 1
-	cutLine(v)
-	if CB != "    return 42" || len(v.lines) != 1 {
-		t.Fatalf("cutLine failed: CB=%q lines=%q", CB, v.lines)
+	// Select, Copy, Cut, Paste (inline & replacing selection)
+	v.row, v.col = 0, 4
+	setSelectionAnchor(v)
+	v.col = 7 // "foo"
+	if got := selectedText(v); got != "foo" {
+		t.Fatalf("selectedText = %q, want %q", got, "foo")
+	}
+	copySelection(v)
+	if CB != "foo" {
+		t.Fatalf("copySelection failed: CB=%q", CB)
+	}
+	cutSelection(v)
+	if CB != "foo" || v.lines[0] != "def ():" || hasSelection(v) {
+		t.Fatalf("cutSelection failed: CB=%q line0=%q sel=%v", CB, v.lines[0], hasSelection(v))
 	}
 	pasteClipboard(v)
-	if len(v.lines) != 2 || v.lines[0] != "    return 42" {
-		t.Fatalf("pasteClipboard failed: %q", v.lines)
+	if v.lines[0] != "def foo():" {
+		t.Fatalf("pasteClipboard failed: %q", v.lines[0])
 	}
 
-	// Undo
+	// Undo & Redo
 	popUndo(v)
-	if len(v.lines) != 1 {
-		t.Fatalf("popUndo failed: %q", v.lines)
+	if v.lines[0] != "def ():" {
+		t.Fatalf("popUndo failed: %q", v.lines[0])
+	}
+	popRedo(v)
+	if v.lines[0] != "def foo():" {
+		t.Fatalf("popRedo failed: %q", v.lines[0])
+	}
+	// New edit clears redo stack
+	insertTextAtCursor(v, "x")
+	if len(v.redo) != 0 {
+		t.Fatalf("expected redo stack cleared on new edit, got %d", len(v.redo))
+	}
+	popUndo(v)
+
+	// Select All + Delete + Undo
+	selectAll(v)
+	if got := selectedText(v); got != "def foo():\n    return 42" {
+		t.Fatalf("selectAll text = %q", got)
+	}
+	deleteChar(v)
+	if len(v.lines) != 1 || v.lines[0] != "" {
+		t.Fatalf("deleteChar on selectAll failed: %q", v.lines)
+	}
+	popUndo(v)
+	if len(v.lines) != 2 {
+		t.Fatalf("undo after selectAll delete failed: %q", v.lines)
 	}
 
-	// Search & Goto
+	// Find Next, Find Prev, Replace, Replace All, Goto
+	v.lines = []string{"Alpha one", "beta ALPHA two", "gamma alpha"}
+	v.row, v.col = 0, 0
+	clearSelection(v)
+	if !findNextInWin(v, "alpha", false) || v.row != 0 || v.col != 5 || selectedText(v) != "Alpha" {
+		t.Fatalf("case-insensitive findNext failed: row=%d col=%d sel=%q", v.row, v.col, selectedText(v))
+	}
+	if !findNextInWin(v, "alpha", true) || v.row != 2 || v.col != 11 || selectedText(v) != "alpha" {
+		t.Fatalf("case-sensitive findNext failed: row=%d col=%d sel=%q", v.row, v.col, selectedText(v))
+	}
+	if !findPrevInWin(v, "alpha", false) || v.row != 1 || selectedText(v) != "ALPHA" {
+		t.Fatalf("case-insensitive findPrev failed: row=%d col=%d sel=%q", v.row, v.col, selectedText(v))
+	}
+	if !replaceCurrentInWin(v, "alpha", "BETA", false) || v.lines[1] != "beta BETA two" {
+		t.Fatalf("replaceCurrentInWin failed: %q", v.lines)
+	}
+	if cnt := replaceAllInWin(v, "alpha", "omega", false); cnt != 2 || v.lines[0] != "omega one" || v.lines[2] != "gamma omega" {
+		t.Fatalf("replaceAllInWin failed: cnt=%d lines=%q", cnt, v.lines)
+	}
+	popUndo(v)
+	if v.lines[0] != "Alpha one" || v.lines[2] != "gamma alpha" {
+		t.Fatalf("undo after replaceAllInWin should revert all in one step: %q", v.lines)
+	}
+
 	v.lines = []string{"alpha", "beta", "gamma alpha"}
 	v.row, v.col = 0, 0
-	if !searchInWin(v, "alpha") || v.row != 2 || v.col != 6 {
-		t.Fatalf("searchInWin failed: row=%d col=%d", v.row, v.col)
+	clearSelection(v)
+	if !searchInWin(v, "alpha") || v.row != 0 || v.col != 5 {
+		t.Fatalf("searchInWin first match failed: row=%d col=%d", v.row, v.col)
+	}
+	if !searchInWin(v, "alpha") || v.row != 2 || v.col != 11 {
+		t.Fatalf("searchInWin second match failed: row=%d col=%d", v.row, v.col)
 	}
 	gotoLine(v, 2)
-	if v.row != 1 {
-		t.Fatalf("gotoLine failed: row=%d", v.row)
+	if v.row != 1 || v.col != 0 {
+		t.Fatalf("gotoLine failed: row=%d col=%d", v.row, v.col)
 	}
+
+	// Time/Date inserts non-empty timestamp
+	insertTimeDate(v)
+	if v.lines[1] == "beta" || !strings.Contains(v.lines[1], "beta") {
+		t.Fatalf("insertTimeDate failed: %q", v.lines[1])
+	}
+	popUndo(v)
 
 	// Save and reload
 	if !saveBuffer(v, path) {
@@ -396,10 +463,10 @@ func TestDarkModeDefaultAndToggle(t *testing.T) {
 		darkTheme.menuBox, darkTheme.menuBorder, darkTheme.tabBar, darkTheme.tabActive,
 		darkTheme.tabDirty, darkTheme.msgBar, darkTheme.panelFill, darkTheme.panelBorder,
 		darkTheme.panelClose, darkTheme.panelHint, darkTheme.btn, darkTheme.btnDef,
-		darkTheme.btnKey, darkTheme.btnDefKey, darkTheme.btnShadow, darkTheme.input,
+		darkTheme.btnShadow, darkTheme.input,
 		darkTheme.inputArrow, darkTheme.listItem, darkTheme.listSel, darkTheme.listSelBlur,
 		darkTheme.hdr, darkTheme.hdrActive, darkTheme.winBorder, darkTheme.winBorderHot,
-		darkTheme.winIconHot, darkTheme.winDrag, darkTheme.gutter,
+		darkTheme.winIconHot, darkTheme.winDrag, darkTheme.gutter, darkTheme.editorSel,
 	} {
 		if strings.Contains(spec, "blue") || strings.Contains(spec, "cyan") || strings.Contains(spec, "c24") && !strings.Contains(spec, "c244") && !strings.Contains(spec, "c245") && !strings.Contains(spec, "c246") && !strings.Contains(spec, "c248") {
 			t.Fatalf("darkTheme should not contain blue/cyan/c24, found %q", spec)
@@ -423,22 +490,43 @@ func TestDarkModeDefaultAndToggle(t *testing.T) {
 	if cfg.DarkMode {
 		t.Fatal("expected DarkMode=false after toggledark")
 	}
-	if cfg.DefaultColors.Background != "blue" {
-		t.Fatalf("expected classic background blue after toggling dark mode off, got %q", cfg.DefaultColors.Background)
+	if cfg.DefaultColors.Background != "c17" {
+		t.Fatalf("expected classic dark blue background c17 after toggling dark mode off, got %q", cfg.DefaultColors.Background)
 	}
 	draw()
 	if got := styleMeta[back[0].s].bg; got != 7 {
 		t.Fatalf("expected classic menu bar bg 7, got %d", got)
 	}
-	if got := styleMeta[back[2*cols+2].s].bg; got != 4 {
-		t.Fatalf("expected classic editor bg 4 (blue), got %d", got)
+	if got := styleMeta[back[1*cols].s].bg; got != 17 {
+		t.Fatalf("expected classic window border bg 17 (dark blue), got %d", got)
+	}
+	if got := styleMeta[back[2*cols+2].s].bg; got != 17 {
+		t.Fatalf("expected classic editor bg 17 (dark blue), got %d", got)
+	}
+
+	// Toggling dark mode back on switches c17 back to c235
+	act("toggledark")
+	if !cfg.DarkMode || cfg.DefaultColors.Background != "c235" {
+		t.Fatalf("expected dark mode bg c235 after toggling back on, got DarkMode=%v bg=%q", cfg.DarkMode, cfg.DefaultColors.Background)
 	}
 
 	// Custom background is preserved when toggling Dark Mode
 	cfg.DefaultColors.Background = "black"
 	act("toggledark")
-	if !cfg.DarkMode || cfg.DefaultColors.Background != "black" {
+	if cfg.DarkMode || cfg.DefaultColors.Background != "black" {
 		t.Fatalf("expected custom background black to be preserved, got DarkMode=%v bg=%q", cfg.DarkMode, cfg.DefaultColors.Background)
+	}
+
+	// Loading config with dark_mode=false uses dark blue c17 background
+	if err := os.WriteFile(cfgFile, []byte("{\"dark_mode\": false}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	loadedClassic, err := loadConfig()
+	if err != nil {
+		t.Fatalf("loadConfig dark_mode=false: %v", err)
+	}
+	if loadedClassic.DarkMode || loadedClassic.DefaultColors.Background != "c17" {
+		t.Fatalf("expected DarkMode=false and bg=c17 from config, got DarkMode=%v bg=%q", loadedClassic.DarkMode, loadedClassic.DefaultColors.Background)
 	}
 
 	// 5. End-to-end: F12 -> 'd' toggles dark mode off -> Enter saves dark_mode=false -> Ctrl-Q quits
@@ -458,8 +546,8 @@ func TestDarkModeDefaultAndToggle(t *testing.T) {
 	if reloaded.DarkMode {
 		t.Fatal("expected dark_mode=false to be persisted after F12 + d + Enter")
 	}
-	if reloaded.DefaultColors.Background != "blue" {
-		t.Fatalf("expected classic blue background persisted when dark_mode=false, got %q", reloaded.DefaultColors.Background)
+	if reloaded.DefaultColors.Background != "c17" {
+		t.Fatalf("expected classic dark blue c17 background persisted when dark_mode=false, got %q", reloaded.DefaultColors.Background)
 	}
 }
 
@@ -583,13 +671,23 @@ func TestMenuNoFirstLetterHighlight(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("NANOY_CONFIG", filepath.Join(tmp, ".nanoy"))
 
+	var foundNewFile, foundSaveAs bool
 	for _, it := range mi[0] {
 		if it.action == "browse" || strings.Contains(it.label, "Browse") {
 			t.Fatalf("unexpected browse item in File menu: %+v", it)
 		}
+		if it.action == "new" && it.label == "New file" {
+			foundNewFile = true
+		}
+		if it.action == "writeout" && it.label == "Save as..." {
+			foundSaveAs = true
+		}
+	}
+	if !foundNewFile || !foundSaveAs {
+		t.Fatalf("expected File menu labels 'New file' and 'Save as...', got %+v", mi[0])
 	}
 
-	var checkedBar, checkedDropdown, sawBrowse, sawOptions bool
+	var checkedBar, checkedDropdown, sawSaveAs, sawBrowse, sawOptions bool
 	afterFlush = func() {
 		// Check top menu bar "File" at MX[0]..MX[0]+5 has uniform style on 'F' and 'i'
 		if back[MX[0]+1].r == 'F' && back[MX[0]+2].r == 'i' {
@@ -598,17 +696,20 @@ func TestMenuNoFirstLetterHighlight(t *testing.T) {
 				t.Errorf("expected uniform style across menu bar label 'File', got F=%d i=%d", back[MX[0]+1].s, back[MX[0]+2].s)
 			}
 		}
-		// When File dropdown is open (row 2 has "New buffer"), verify 'N' and 'e' share the same style
+		// When File dropdown is open (row 2 has "New file"), verify 'N' and 'e' share the same style
 		row2 := scr(2)
-		if idx := strings.Index(row2, "New buffer"); idx >= 0 {
+		if idx := strings.Index(row2, "New file"); idx >= 0 {
 			checkedDropdown = true
-			c0 := idx
+			c0 := runeLen(row2[:idx])
 			if back[2*cols+c0].s != back[2*cols+c0+1].s {
-				t.Errorf("expected uniform style across dropdown label 'New buffer', got N=%d e=%d", back[2*cols+c0].s, back[2*cols+c0+1].s)
+				t.Errorf("expected uniform style across dropdown label 'New file', got N=%d e=%d", back[2*cols+c0].s, back[2*cols+c0+1].s)
 			}
 		}
 		for r := 0; r < rows; r++ {
 			line := scr(r)
+			if strings.Contains(line, "Save as...") {
+				sawSaveAs = true
+			}
 			if strings.Contains(line, "Browse directory") {
 				sawBrowse = true
 			}
@@ -627,8 +728,8 @@ func TestMenuNoFirstLetterHighlight(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit code %d", code)
 	}
-	if !checkedBar || !checkedDropdown {
-		t.Fatalf("did not observe menu bar (%v) and dropdown (%v)", checkedBar, checkedDropdown)
+	if !checkedBar || !checkedDropdown || !sawSaveAs {
+		t.Fatalf("did not observe menu bar (%v), 'New file' dropdown (%v), and 'Save as...' (%v)", checkedBar, checkedDropdown, sawSaveAs)
 	}
 	if sawBrowse {
 		t.Fatal("File menu should not display Browse directory...")
@@ -647,18 +748,24 @@ func TestFindNextShortcuts(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Edit menu should advertise C-n for Find next
-	foundMenu := false
+	// Edit menu should advertise C-n for Find next and C-f for Find...
+	foundNext, foundFind := false, false
 	for _, it := range mi[1] {
 		if it.action == "findnext" {
-			foundMenu = true
+			foundNext = true
 			if it.key != "C-n" {
 				t.Fatalf("expected Edit -> Find next shortcut 'C-n', got %q", it.key)
 			}
 		}
+		if it.action == "search" {
+			foundFind = true
+			if it.key != "C-f" {
+				t.Fatalf("expected Edit -> Find... shortcut 'C-f', got %q", it.key)
+			}
+		}
 	}
-	if !foundMenu {
-		t.Fatal("missing findnext item in Edit menu")
+	if !foundNext || !foundFind {
+		t.Fatalf("missing find items in Edit menu: next=%v find=%v", foundNext, foundFind)
 	}
 
 	var posMsgs []string
@@ -673,18 +780,20 @@ func TestFindNextShortcuts(t *testing.T) {
 	}()
 
 	// Sequence:
-	// 1. Ctrl-W -> "target" -> Enter (line 1), Ctrl-C
-	// 2. Ctrl-N (line 2), Ctrl-C
-	// 3. Esc then 'w' in separate reads (line 3), Ctrl-C
-	// 4. Alt-W (wraps to line 1), Ctrl-C
-	// 5. Esc then Esc then 'w' (cancels Esc prefix and inserts 'w', does not move off line 1), Ctrl-C
-	// 6. Ctrl-Z (undo 'w' insert so buffer is clean), Ctrl-Q
+	// 1. Ctrl-F -> "target" -> Enter (selects on line 1, cursor col 13), Alt-C
+	// 2. Ctrl-N (line 2, col 12), Alt-C
+	// 3. Esc then 'w' in separate reads (line 3, col 13), Alt-C
+	// 4. Alt-W (wraps to line 1, col 13), Alt-C
+	// 5. Alt-P (Find Previous wraps back to line 3, col 13), Alt-C
+	// 6. Alt-W (wraps to line 1) -> Esc then Esc then 'w' (cancels Esc prefix and replaces selection with 'w'), Alt-C
+	// 7. Ctrl-Z (undo replacement so buffer is clean), Ctrl-Q
 	seq := strings.Join([]string{
-		"\x17", "target", "\r", "\x03",
-		"\x0e", "\x03",
-		"\x1b", "w", "\x03",
-		"\x1bw", "\x03",
-		"\x1b", "\x1b", "w", "\x03",
+		"\x06", "target", "\r", "\x1bc",
+		"\x0e", "\x1bc",
+		"\x1b", "w", "\x1bc",
+		"\x1bw", "\x1bc",
+		"\x1bp", "\x1bc",
+		"\x1bw", "\x1b", "\x1b", "w", "\x1bc",
 		"\x1a", "\x11",
 	}, "\x00")
 	_, code := runNanoy(t, seq, f)
@@ -692,7 +801,7 @@ func TestFindNextShortcuts(t *testing.T) {
 		t.Fatalf("exit code %d", code)
 	}
 
-	wantLines := []string{"line 1/4, col 7", "line 2/4, col 6", "line 3/4, col 7", "line 1/4, col 7", "line 1/4, col 8"}
+	wantLines := []string{"line 1/4, col 13", "line 2/4, col 12", "line 3/4, col 13", "line 1/4, col 13", "line 3/4, col 13", "line 1/4, col 8"}
 	if len(posMsgs) != len(wantLines) {
 		t.Fatalf("expected %d position messages, got %d: %q", len(wantLines), len(posMsgs), posMsgs)
 	}
@@ -700,5 +809,261 @@ func TestFindNextShortcuts(t *testing.T) {
 		if !strings.Contains(posMsgs[i], w) {
 			t.Fatalf("step %d: expected %q in %q", i, w, posMsgs[i])
 		}
+	}
+}
+
+func TestWindowsNotepadEditEndToEnd(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("NANOY_CONFIG", filepath.Join(tmp, ".nanoy"))
+	f1 := filepath.Join(tmp, "doc.txt")
+	f2 := filepath.Join(tmp, "other.txt")
+	if err := os.WriteFile(f1, []byte("hello world\nsecond line\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(f2, []byte("keep open\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Verify Edit menu matches Windows Notepad actions & keyboard commands
+	wantEdit := []struct {
+		label, action, key string
+	}{
+		{"Undo", "undo", "C-z"},
+		{"Redo", "redo", "C-y"},
+		{"Cut", "cut", "C-x"},
+		{"Copy", "copy", "C-c"},
+		{"Paste", "paste", "C-v"},
+		{"Delete", "delete", "Del"},
+		{"Find...", "search", "C-f"},
+		{"Find next", "findnext", "C-n"},
+		{"Find previous", "findprev", "S-F8"},
+		{"Replace...", "replace", "C-h"},
+		{"Go To...", "goto", "C-g"},
+		{"Select all", "selectall", "C-a"},
+		{"Time/Date", "timedate", ""},
+	}
+	var gotEdit []menuItem
+	for _, it := range mi[1] {
+		if it.label != "-" {
+			gotEdit = append(gotEdit, it)
+		}
+	}
+	if len(gotEdit) != len(wantEdit) {
+		t.Fatalf("Edit menu item count = %d, want %d (%+v)", len(gotEdit), len(wantEdit), gotEdit)
+	}
+	for i, w := range wantEdit {
+		if gotEdit[i].label != w.label || gotEdit[i].action != w.action || gotEdit[i].key != w.key {
+			t.Fatalf("Edit menu[%d] = %+v, want %+v", i, gotEdit[i], w)
+		}
+	}
+
+	// Verify File -> Close window shows C-w
+	var closeKey string
+	for _, it := range mi[0] {
+		if it.action == "close" {
+			closeKey = it.key
+		}
+	}
+	if closeKey != "C-w" {
+		t.Fatalf("expected File -> Close window shortcut 'C-w', got %q", closeKey)
+	}
+
+	// Capture selection highlight color (dark mode editorSel bg = 255) and Replace dialog
+	var sawSelHighlight, sawReplaceDialog bool
+	afterFlush = func() {
+		// In zoomed doc.txt, row 2 col 1..5 is "hello"
+		if back[2*cols+1].r == 'h' && back[2*cols+5].r == 'o' && styleMeta[back[2*cols+1].s].bg == 255 && styleMeta[back[2*cols+6].s].bg == 235 {
+			sawSelHighlight = true
+		}
+		for r := 0; r+3 < rows; r++ {
+			if strings.Contains(scr(r), "Replace") && strings.Contains(scr(r+3), "Replace with:") {
+				sawReplaceDialog = true
+			}
+		}
+	}
+	defer func() {
+		afterFlush = nil
+	}()
+
+	// Sequence on f1:
+	// 1. Shift+Right x5 (select "hello")
+	// 2. Ctrl-C (copy), End, Ctrl-V (paste -> "hello worldhello")
+	// 3. Ctrl-Z (undo -> "hello world"), Ctrl-Y (redo -> "hello worldhello")
+	// 4. Ctrl-H (Replace dialog) -> "hello" -> Tab -> "hi" -> Tab (Match case) -> Tab (Find Next) -> Tab (Replace) -> Tab (Replace All) -> Enter -> Esc
+	//    ("hi worldhi")
+	// 5. Ctrl-G -> "2" -> Enter (line 2), "!" -> "second line" becomes "!second line"
+	// 6. Ctrl-S (save f1), Ctrl-Q (quit)
+	sr := "\x1b[1;2C"
+	seq := strings.Join([]string{
+		sr, sr, sr, sr, sr,
+		"\x03", "\x1b[F", "\x16",
+		"\x1a", "\x19",
+		"\x08", "hello", "\t", "hi", "\t", "\t", "\t", "\t", "\r", "\x1b",
+		"\x07", "2", "\r", "!",
+		"\x13", "\x11",
+	}, "\x00")
+	_, code := runNanoy(t, seq, f1)
+	if code != 0 {
+		t.Fatalf("Notepad edit e2e exit code %d", code)
+	}
+	if !sawSelHighlight {
+		t.Fatal("expected Shift+Right selection to render with editorSel background 255")
+	}
+	if !sawReplaceDialog {
+		t.Fatal("expected Ctrl-H to open Replace dialog")
+	}
+	got, err := os.ReadFile(f1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "hi worldhi\n!second line\n" {
+		t.Fatalf("unexpected edited file content: %q", string(got))
+	}
+
+	// Test mouse drag selection + Delete + Ctrl-S + Ctrl-Q
+	// Click at row 2 col 1 (1-based: x=2, y=3), drag to col 4 (x=5, y=3 -> "hi "), release, Del, Ctrl-S, Ctrl-Q
+	seqMouse := strings.Join([]string{
+		"\x1b[<0;2;3M", "\x1b[<32;5;3M", "\x1b[<0;5;3m",
+		"\x1b[3~", "\x13", "\x11",
+	}, "\x00")
+	_, code = runNanoy(t, seqMouse, f1)
+	if code != 0 {
+		t.Fatalf("mouse drag selection exit code %d", code)
+	}
+	got, err = os.ReadFile(f1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "worldhi\n!second line\n" {
+		t.Fatalf("unexpected content after mouse drag selection + Del: %q", string(got))
+	}
+
+	// Test Ctrl-W closes active window without exiting when another window is open, then closes last window to exit
+	seqClose := strings.Join([]string{"\x17", "\x17"}, "\x00")
+	_, code = runNanoy(t, seqClose, f1, f2)
+	if code != 0 {
+		t.Fatalf("Ctrl-W close windows exit code %d", code)
+	}
+}
+
+func TestButtonsNoHighlightAndDialogTabOrder(t *testing.T) {
+	tmp := t.TempDir()
+	cfgPath := filepath.Join(tmp, ".nanoy")
+	t.Setenv("NANOY_CONFIG", cfgPath)
+
+	// 1. drawbtn must render all characters of a button uniformly (no first-letter highlight) in Dark & Classic mode
+	for _, dark := range []bool{true, false} {
+		resetTerm()
+		resetUI()
+		cfg = loadBaseConfig()
+		setDarkMode(cfg, dark)
+		cols, rows = 80, 24
+		ensure()
+		drawbtn(4, 10, "OK", true)
+		drawbtn(7, 10, "Cancel", false)
+		// "  OK  ": 'O' at col 12, 'K' at col 13
+		if back[4*cols+12].r != 'O' || back[4*cols+13].r != 'K' {
+			t.Fatalf("unexpected OK cells: %q %q", back[4*cols+12].r, back[4*cols+13].r)
+		}
+		if back[4*cols+12].s != back[4*cols+13].s {
+			t.Fatalf("dark=%v: expected uniform style on OK button, got O=%d K=%d", dark, back[4*cols+12].s, back[4*cols+13].s)
+		}
+		// "  Cancel  ": 'C' at col 12, 'a' at col 13
+		if back[7*cols+12].r != 'C' || back[7*cols+13].r != 'a' {
+			t.Fatalf("unexpected Cancel cells: %q %q", back[7*cols+12].r, back[7*cols+13].r)
+		}
+		if back[7*cols+12].s != back[7*cols+13].s {
+			t.Fatalf("dark=%v: expected uniform style on Cancel button, got C=%d a=%d", dark, back[7*cols+12].s, back[7*cols+13].s)
+		}
+	}
+
+	origWD, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(tmp); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_ = os.Chdir(origWD)
+	}()
+
+	// 2. Write Out (Ctrl-O): Tab -> OK -> Tab -> Cancel (Enter cancels); Ctrl-O -> Tab -> Tab -> Shift-Tab (OK, Enter saves)
+	// Also verify rendered OK/Cancel button styles on screen during Write Out
+	var checkedWriteOutBtns bool
+	afterFlush = func() {
+		for r := 0; r < rows; r++ {
+			line := scr(r)
+			if oi := strings.Index(line, "  OK  "); oi >= 0 {
+				if ci := strings.Index(line, "  Cancel  "); ci >= 0 {
+					checkedWriteOutBtns = true
+					oc := runeLen(line[:oi])
+					cc := runeLen(line[:ci])
+					if back[r*cols+oc+2].s != back[r*cols+oc+3].s {
+						t.Errorf("Write Out OK button highlighted first letter: %d vs %d", back[r*cols+oc+2].s, back[r*cols+oc+3].s)
+					}
+					if back[r*cols+cc+2].s != back[r*cols+cc+3].s {
+						t.Errorf("Write Out Cancel button highlighted first letter: %d vs %d", back[r*cols+cc+2].s, back[r*cols+cc+3].s)
+					}
+				}
+			}
+		}
+	}
+	defer func() {
+		afterFlush = nil
+	}()
+
+	seqWriteOut := strings.Join([]string{
+		"hello",
+		"\x0f", "\x15", "should_not_save.txt", "\t", "\t", "\r",
+		"\x0f", "\x15", "saved_via_tab.txt", "\t", "\t", "\x1b[Z", "\r",
+		"\x11",
+	}, "\x00")
+	_, code := runNanoy(t, seqWriteOut)
+	if code != 0 {
+		t.Fatalf("Write Out Tab e2e exit code %d", code)
+	}
+	if !checkedWriteOutBtns {
+		t.Fatal("did not observe Write Out OK/Cancel buttons during flush")
+	}
+	if _, err := os.Stat(filepath.Join(tmp, "should_not_save.txt")); !os.IsNotExist(err) {
+		t.Fatalf("Tab to Cancel + Enter should not save should_not_save.txt (err=%v)", err)
+	}
+	got, err := os.ReadFile(filepath.Join(tmp, "saved_via_tab.txt"))
+	if err != nil {
+		t.Fatalf("expected saved_via_tab.txt to be written: %v", err)
+	}
+	if string(got) != "hello" {
+		t.Fatalf("unexpected saved_via_tab.txt content: %q", string(got))
+	}
+
+	// 3. Confirm (ynCancel) Tab/Shift-Tab: Ctrl-W -> Tab -> Tab (Cancel) -> Enter stays open;
+	//    then Ctrl-W -> Tab -> Tab -> Shift-Tab (No) -> Enter discards & exits
+	// 4. Open File (F6) Tab/Shift-Tab: F6 -> Tab (Open) -> Tab (Cancel) -> Enter closes dialog cleanly
+	// 5. Syntax Colors (F12) Tab/Shift-Tab: F12 -> d -> Tab x5 (Save,+Ext,Reset Ext,Reset All,Cancel) -> Enter cancels without saving
+	target := filepath.Join(tmp, "saved_via_tab.txt")
+	seqDialogs := strings.Join([]string{
+		// Open File (F6): File name -> Tab (Open) -> Tab (Cancel) -> Enter
+		"\x1b[17~", "\t", "\t", "\r",
+		// Syntax Colors (F12): toggle dark mode, Tab x5 to Cancel -> Enter
+		"\x1b[24~", "d", "\t", "\t", "\t", "\t", "\t", "\r",
+		// Modify buffer, then Ctrl-W Confirm -> Tab -> Tab (Cancel) -> Enter (stays open)
+		"!", "\x17", "\t", "\t", "\r",
+		// Ctrl-W Confirm -> Tab -> Tab -> Shift-Tab (No) -> Enter (discards & closes last window)
+		"\x17", "\t", "\t", "\x1b[Z", "\r",
+	}, "\x00")
+	_, code = runNanoy(t, seqDialogs, target)
+	if code != 0 {
+		t.Fatalf("dialogs Tab/Shift-Tab exit code %d", code)
+	}
+	gotAfter, err := os.ReadFile(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(gotAfter) != "hello" {
+		t.Fatalf("expected Confirm No to discard '!', got %q", string(gotAfter))
+	}
+	if _, err := os.Stat(cfgPath); !os.IsNotExist(err) {
+		t.Fatalf("expected F12 Cancel via Tab not to write %s (err=%v)", cfgPath, err)
 	}
 }

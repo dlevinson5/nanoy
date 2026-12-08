@@ -5,15 +5,24 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
+	"unicode"
 )
 
 const maxUndo = 100
 
+type textPos struct {
+	row, col int
+}
+
 type undoSnap struct {
-	lines []string
-	row   int
-	col   int
-	dirty bool
+	lines     []string
+	row       int
+	col       int
+	dirty     bool
+	selActive bool
+	selR      int
+	selC      int
 }
 
 type editorWin struct {
@@ -28,14 +37,22 @@ type editorWin struct {
 	top, lft int
 	dirty    bool
 
+	selActive bool
+	selR      int
+	selC      int
+
 	hlValid int
 	hlOut   []hlState
 	undo    []undoSnap
+	redo    []undoSnap
 }
 
 var (
-	CB string // shared cut/paste clipboard across windows
-	Q  string // last search query
+	CB        string // shared cut/copy/paste clipboard across windows
+	cbHasData bool
+	Q         string // last search query
+	R         string // last replacement string
+	matchCase bool   // case-sensitive Find/Replace toggle
 )
 
 func winTitle(v *editorWin) string {
@@ -186,18 +203,40 @@ func lineRoles(v *editorWin, lineIdx int, lang string) []TokenRole {
 	return roles
 }
 
-func pushUndo(v *editorWin) {
+func makeSnap(v *editorWin) undoSnap {
 	cp := make([]string, len(v.lines))
 	copy(cp, v.lines)
-	v.undo = append(v.undo, undoSnap{
-		lines: cp,
-		row:   v.row,
-		col:   v.col,
-		dirty: v.dirty,
-	})
+	return undoSnap{
+		lines:     cp,
+		row:       v.row,
+		col:       v.col,
+		dirty:     v.dirty,
+		selActive: v.selActive,
+		selR:      v.selR,
+		selC:      v.selC,
+	}
+}
+
+func restoreSnap(v *editorWin, snap undoSnap) {
+	cp := make([]string, len(snap.lines))
+	copy(cp, snap.lines)
+	v.lines = cp
+	v.row = snap.row
+	v.col = snap.col
+	v.dirty = snap.dirty
+	v.selActive = snap.selActive
+	v.selR = snap.selR
+	v.selC = snap.selC
+	v.hlValid = 0
+	ensureVisible(v)
+}
+
+func pushUndo(v *editorWin) {
+	v.undo = append(v.undo, makeSnap(v))
 	if len(v.undo) > maxUndo {
 		v.undo = v.undo[len(v.undo)-maxUndo:]
 	}
+	v.redo = nil
 }
 
 func popUndo(v *editorWin) {
@@ -205,25 +244,166 @@ func popUndo(v *editorWin) {
 		say("Nothing to undo")
 		return
 	}
+	v.redo = append(v.redo, makeSnap(v))
+	if len(v.redo) > maxUndo {
+		v.redo = v.redo[len(v.redo)-maxUndo:]
+	}
 	snap := v.undo[len(v.undo)-1]
 	v.undo = v.undo[:len(v.undo)-1]
-	v.lines = snap.lines
-	v.row = snap.row
-	v.col = snap.col
-	v.dirty = snap.dirty
-	v.hlValid = 0
-	ensureVisible(v)
+	restoreSnap(v, snap)
 	say("Undid last change")
+}
+
+func popRedo(v *editorWin) {
+	if len(v.redo) == 0 {
+		say("Nothing to redo")
+		return
+	}
+	v.undo = append(v.undo, makeSnap(v))
+	if len(v.undo) > maxUndo {
+		v.undo = v.undo[len(v.undo)-maxUndo:]
+	}
+	snap := v.redo[len(v.redo)-1]
+	v.redo = v.redo[:len(v.redo)-1]
+	restoreSnap(v, snap)
+	say("Redid change")
+}
+
+func clampPos(v *editorWin, r, c int) textPos {
+	if len(v.lines) == 0 {
+		return textPos{0, 0}
+	}
+	r = max(0, min(len(v.lines)-1, r))
+	c = max(0, min(runeLen(v.lines[r]), c))
+	return textPos{r, c}
+}
+
+func selectionBounds(v *editorWin) (start, end textPos, ok bool) {
+	if v == nil || !v.selActive {
+		return textPos{}, textPos{}, false
+	}
+	a := clampPos(v, v.selR, v.selC)
+	b := clampPos(v, v.row, v.col)
+	if a == b {
+		return textPos{}, textPos{}, false
+	}
+	if a.row < b.row || (a.row == b.row && a.col < b.col) {
+		return a, b, true
+	}
+	return b, a, true
+}
+
+func hasSelection(v *editorWin) bool {
+	_, _, ok := selectionBounds(v)
+	return ok
+}
+
+func clearSelection(v *editorWin) {
+	if v != nil {
+		v.selActive = false
+	}
+}
+
+func setSelectionAnchor(v *editorWin) {
+	if v != nil && !v.selActive {
+		v.selActive = true
+		v.selR = v.row
+		v.selC = v.col
+	}
+}
+
+func normalizeSelection(v *editorWin) {
+	if v != nil && v.selActive && v.row == v.selR && v.col == v.selC {
+		v.selActive = false
+	}
+}
+
+func isSelectedCell(s, e textPos, row, col int) bool {
+	if row < s.row || row > e.row {
+		return false
+	}
+	if row == s.row && col < s.col {
+		return false
+	}
+	if row == e.row && col >= e.col {
+		return false
+	}
+	return true
+}
+
+func selectedText(v *editorWin) string {
+	s, e, ok := selectionBounds(v)
+	if !ok {
+		return ""
+	}
+	if s.row == e.row {
+		return runeSlice(v.lines[s.row], s.col, e.col)
+	}
+	parts := make([]string, 0, e.row-s.row+1)
+	parts = append(parts, runeSlice(v.lines[s.row], s.col))
+	for r := s.row + 1; r < e.row; r++ {
+		parts = append(parts, v.lines[r])
+	}
+	parts = append(parts, runeSlice(v.lines[e.row], 0, e.col))
+	return strings.Join(parts, "\n")
+}
+
+func deleteSelectionNoUndo(v *editorWin) bool {
+	s, e, ok := selectionBounds(v)
+	if !ok {
+		v.selActive = false
+		return false
+	}
+	prefix := runeSlice(v.lines[s.row], 0, s.col)
+	suffix := runeSlice(v.lines[e.row], e.col)
+	nl := make([]string, 0, len(v.lines)-(e.row-s.row))
+	nl = append(nl, v.lines[:s.row]...)
+	nl = append(nl, prefix+suffix)
+	nl = append(nl, v.lines[e.row+1:]...)
+	v.lines = nl
+	v.row = s.row
+	v.col = s.col
+	v.selActive = false
+	v.dirty = true
+	invalidateHL(v, s.row)
+	ensureVisible(v)
+	return true
+}
+
+func insertStringAtCursorNoUndo(v *editorWin, txt string) {
+	txt = strings.ReplaceAll(txt, "\r\n", "\n")
+	txt = strings.ReplaceAll(txt, "\r", "\n")
+	parts := strings.Split(txt, "\n")
+	startRow := v.row
+	s := v.lines[v.row]
+	prefix := runeSlice(s, 0, v.col)
+	suffix := runeSlice(s, v.col)
+	if len(parts) == 1 {
+		v.lines[v.row] = prefix + parts[0] + suffix
+		v.col += runeLen(parts[0])
+	} else {
+		nl := make([]string, 0, len(v.lines)+len(parts)-1)
+		nl = append(nl, v.lines[:v.row]...)
+		nl = append(nl, prefix+parts[0])
+		for i := 1; i < len(parts)-1; i++ {
+			nl = append(nl, parts[i])
+		}
+		nl = append(nl, parts[len(parts)-1]+suffix)
+		nl = append(nl, v.lines[v.row+1:]...)
+		v.lines = nl
+		v.row += len(parts) - 1
+		v.col = runeLen(parts[len(parts)-1])
+	}
+	v.selActive = false
+	v.dirty = true
+	invalidateHL(v, startRow)
+	ensureVisible(v)
 }
 
 func insertTextAtCursor(v *editorWin, txt string) {
 	pushUndo(v)
-	s := v.lines[v.row]
-	v.lines[v.row] = runeSlice(s, 0, v.col) + txt + runeSlice(s, v.col)
-	v.col += runeLen(txt)
-	v.dirty = true
-	invalidateHL(v, v.row)
-	ensureVisible(v)
+	deleteSelectionNoUndo(v)
+	insertStringAtCursorNoUndo(v, txt)
 }
 
 func insertTab(v *editorWin) {
@@ -236,6 +416,7 @@ func insertTab(v *editorWin) {
 
 func splitLine(v *editorWin) {
 	pushUndo(v)
+	deleteSelectionNoUndo(v)
 	s := v.lines[v.row]
 	left := runeSlice(s, 0, v.col)
 	right := runeSlice(s, v.col)
@@ -253,6 +434,11 @@ func splitLine(v *editorWin) {
 }
 
 func backspace(v *editorWin) {
+	if hasSelection(v) {
+		pushUndo(v)
+		deleteSelectionNoUndo(v)
+		return
+	}
 	s := v.lines[v.row]
 	if v.col > 0 {
 		pushUndo(v)
@@ -274,6 +460,11 @@ func backspace(v *editorWin) {
 }
 
 func deleteChar(v *editorWin) {
+	if hasSelection(v) {
+		pushUndo(v)
+		deleteSelectionNoUndo(v)
+		return
+	}
 	s := v.lines[v.row]
 	n := runeLen(s)
 	if v.col < n {
@@ -295,79 +486,277 @@ func resetEditor() {
 	CB = ""
 	cbHasData = false
 	Q = ""
+	R = ""
+	matchCase = false
 }
 
-func cutLine(v *editorWin) {
-	pushUndo(v)
-	CB = v.lines[v.row]
-	cbHasData = true
-	if len(v.lines) > 1 {
-		v.lines = append(v.lines[:v.row], v.lines[v.row+1:]...)
-		if v.row >= len(v.lines) {
-			v.row = len(v.lines) - 1
-		}
-	} else {
-		v.lines[0] = ""
+func cutSelection(v *editorWin) {
+	if !hasSelection(v) {
+		say("Nothing selected")
+		return
 	}
-	v.col = 0
-	v.dirty = true
-	invalidateHL(v, v.row)
-	ensureVisible(v)
+	CB = selectedText(v)
+	cbHasData = true
+	pushUndo(v)
+	deleteSelectionNoUndo(v)
 }
 
-func copyLine(v *editorWin) {
-	CB = v.lines[v.row]
+func copySelection(v *editorWin) {
+	if !hasSelection(v) {
+		say("Nothing selected")
+		return
+	}
+	CB = selectedText(v)
 	cbHasData = true
-	say(fmt.Sprintf("Copied line %d", v.row+1))
+	say("Copied selection")
 }
 
 func pasteClipboard(v *editorWin) {
-	if CB == "" {
-		// In nano, cutting an empty line sets CB="" (non-nil); if CB is empty string, insert empty line only if desired,
-		// or check non-empty? Let's allow pasting CB! Wait: track cbSet so empty-line cut pastes an empty line like nano.tok!
-		if !cbHasData {
-			say("Cut buffer is empty")
-			return
-		}
+	if !cbHasData {
+		say("Clipboard is empty")
+		return
 	}
 	pushUndo(v)
-	parts := strings.Split(strings.ReplaceAll(CB, "\r\n", "\n"), "\n")
-	nl := make([]string, len(v.lines)+len(parts))
-	copy(nl, v.lines[:v.row])
-	copy(nl[v.row:], parts)
-	copy(nl[v.row+len(parts):], v.lines[v.row:])
-	v.lines = nl
-	invalidateHL(v, v.row)
-	v.row += len(parts)
-	if v.row >= len(v.lines) {
-		v.row = len(v.lines) - 1
+	deleteSelectionNoUndo(v)
+	insertStringAtCursorNoUndo(v, CB)
+}
+
+func selectAll(v *editorWin) {
+	if v == nil || len(v.lines) == 0 {
+		return
 	}
-	v.dirty = true
+	lastR := len(v.lines) - 1
+	lastC := runeLen(v.lines[lastR])
+	if lastR == 0 && lastC == 0 {
+		clearSelection(v)
+		v.row, v.col = 0, 0
+		return
+	}
+	v.selActive = true
+	v.selR, v.selC = 0, 0
+	v.row = lastR
+	v.col = lastC
 	ensureVisible(v)
 }
 
-var cbHasData bool
+func insertTimeDate(v *editorWin) {
+	if v == nil {
+		return
+	}
+	insertTextAtCursor(v, time.Now().Format("3:04 PM 1/2/2006"))
+}
 
-func searchInWin(v *editorWin, query string) bool {
-	if query == "" {
+func runeKind(r rune) int {
+	if unicode.IsSpace(r) {
+		return 0
+	}
+	if unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' {
+		return 1
+	}
+	return 2
+}
+
+func moveWordLeft(v *editorWin) {
+	if v.col == 0 {
+		if v.row > 0 {
+			v.row--
+			v.col = runeLen(v.lines[v.row])
+		}
+		ensureVisible(v)
+		return
+	}
+	rs := []rune(v.lines[v.row])
+	c := min(v.col, len(rs))
+	for c > 0 && runeKind(rs[c-1]) == 0 {
+		c--
+	}
+	if c > 0 {
+		k := runeKind(rs[c-1])
+		for c > 0 && runeKind(rs[c-1]) == k {
+			c--
+		}
+	}
+	v.col = c
+	ensureVisible(v)
+}
+
+func moveWordRight(v *editorWin) {
+	rs := []rune(v.lines[v.row])
+	if v.col >= len(rs) {
+		if v.row < len(v.lines)-1 {
+			v.row++
+			v.col = 0
+		}
+		ensureVisible(v)
+		return
+	}
+	c := v.col
+	k := runeKind(rs[c])
+	if k != 0 {
+		for c < len(rs) && runeKind(rs[c]) == k {
+			c++
+		}
+	}
+	for c < len(rs) && runeKind(rs[c]) == 0 {
+		c++
+	}
+	v.col = c
+	ensureVisible(v)
+}
+
+func runeMatchAt(hay []rune, idx int, needle []rune, exact bool) bool {
+	if idx < 0 || idx+len(needle) > len(hay) {
 		return false
+	}
+	for i, nr := range needle {
+		hr := hay[idx+i]
+		if exact {
+			if hr != nr {
+				return false
+			}
+		} else if unicode.ToLower(hr) != unicode.ToLower(nr) {
+			return false
+		}
+	}
+	return true
+}
+
+func runeEqCase(a, b string, exact bool) bool {
+	ra, rb := []rune(a), []rune(b)
+	if len(ra) != len(rb) {
+		return false
+	}
+	return runeMatchAt(ra, 0, rb, exact)
+}
+
+func findNextInWin(v *editorWin, query string, exact bool) bool {
+	if v == nil || query == "" || len(v.lines) == 0 {
+		return false
+	}
+	needle := []rune(query)
+	startRow, startCol := v.row, v.col
+	if s, e, ok := selectionBounds(v); ok {
+		if v.row == e.row && v.col == e.col {
+			startRow, startCol = e.row, e.col
+		} else {
+			startRow, startCol = s.row, s.col+1
+		}
 	}
 	n := len(v.lines)
 	for j := 0; j <= n; j++ {
-		m := (v.row + j) % n
-		st := 0
+		m := (startRow + j) % n
+		rs := []rune(v.lines[m])
+		from, to := 0, len(rs)
 		if j == 0 {
-			st = v.col + 1
+			from = min(startCol, len(rs))
+		} else if j == n {
+			to = min(startCol+len(needle)-1, len(rs))
 		}
-		tail := runeSlice(v.lines[m], st)
-		if idx := runeIdx(tail, query); idx >= 0 {
-			v.row = m
-			v.col = st + idx
-			ensureVisible(v)
-			return true
+		for c := from; c+len(needle) <= to; c++ {
+			if j == n && c >= startCol {
+				break
+			}
+			if runeMatchAt(rs, c, needle, exact) {
+				v.selActive = true
+				v.selR, v.selC = m, c
+				v.row, v.col = m, c+len(needle)
+				ensureVisible(v)
+				return true
+			}
 		}
 	}
 	return false
+}
+
+func findPrevInWin(v *editorWin, query string, exact bool) bool {
+	if v == nil || query == "" || len(v.lines) == 0 {
+		return false
+	}
+	needle := []rune(query)
+	startRow, startCol := v.row, v.col
+	if s, _, ok := selectionBounds(v); ok {
+		startRow, startCol = s.row, s.col
+	}
+	n := len(v.lines)
+	for j := 0; j <= n; j++ {
+		m := (startRow - (j % n) + n) % n
+		rs := []rune(v.lines[m])
+		maxC := len(rs) - len(needle)
+		minC := 0
+		if j == 0 {
+			maxC = min(maxC, startCol-1)
+		} else if j == n {
+			minC = max(0, startCol)
+		}
+		for c := maxC; c >= minC; c-- {
+			if runeMatchAt(rs, c, needle, exact) {
+				v.selActive = true
+				v.selR, v.selC = m, c
+				v.row, v.col = m, c+len(needle)
+				ensureVisible(v)
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func searchInWin(v *editorWin, query string) bool {
+	return findNextInWin(v, query, matchCase)
+}
+
+func replaceCurrentInWin(v *editorWin, query, repl string, exact bool) bool {
+	if v == nil || query == "" {
+		return false
+	}
+	if hasSelection(v) && runeEqCase(selectedText(v), query, exact) {
+		pushUndo(v)
+		deleteSelectionNoUndo(v)
+		insertStringAtCursorNoUndo(v, repl)
+		findNextInWin(v, query, exact)
+		return true
+	}
+	return findNextInWin(v, query, exact)
+}
+
+func replaceAllInWin(v *editorWin, query, repl string, exact bool) int {
+	if v == nil || query == "" || len(v.lines) == 0 {
+		return 0
+	}
+	needle := []rune(query)
+	replRunes := []rune(repl)
+	count := 0
+	lastRow, lastCol := v.row, v.col
+	newLines := make([]string, len(v.lines))
+	for i, line := range v.lines {
+		rs := []rune(line)
+		var out []rune
+		for c := 0; c < len(rs); {
+			if runeMatchAt(rs, c, needle, exact) {
+				out = append(out, replRunes...)
+				c += len(needle)
+				count++
+				lastRow = i
+				lastCol = len(out)
+			} else {
+				out = append(out, rs[c])
+				c++
+			}
+		}
+		newLines[i] = string(out)
+	}
+	if count == 0 {
+		return 0
+	}
+	pushUndo(v)
+	v.lines = newLines
+	v.selActive = false
+	v.row = lastRow
+	v.col = lastCol
+	v.dirty = true
+	invalidateHL(v, 0)
+	ensureVisible(v)
+	return count
 }
 
 func gotoLine(v *editorWin, line1 int) {
@@ -377,7 +766,8 @@ func gotoLine(v *editorWin, line1 int) {
 	if line1 > len(v.lines) {
 		line1 = len(v.lines)
 	}
+	v.selActive = false
 	v.row = line1 - 1
-	v.col = min(v.col, runeLen(v.lines[v.row]))
+	v.col = 0
 	ensureVisible(v)
 }

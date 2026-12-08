@@ -31,7 +31,7 @@ func runCLI(args []string) int {
 				fmt.Fprintln(out, "usage: nanoy [options] [file ...]")
 				fmt.Fprintln(out, "       nanoy -v            print version")
 				fmt.Fprintln(out, "       nanoy -h            print help")
-				fmt.Fprintln(out, "In the editor: F1 help, F10 menu, F12 syntax colors (~/.nanoy), Ctrl-O write, Ctrl-X close.")
+				fmt.Fprintln(out, "In the editor: F1 help, F10 menu, F12 syntax colors (~/.nanoy), Ctrl-S save, Ctrl-W close.")
 				return
 			case "-v", "--version":
 				fmt.Fprintf(out, "nanoy %s (go)\n", ver)
