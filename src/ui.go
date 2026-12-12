@@ -11,7 +11,7 @@ import (
 )
 
 const ver = "1.0"
-const buildNumber = 1000
+const buildNumber = 1001
 
 var (
 	fa = [6]string{"╔", "═", "╗", "║", "╚", "╝"}
@@ -1600,7 +1600,11 @@ func note(ttl string, lines []string) {
 		for i := 0; i < vh; i++ {
 			putText(r+1+i, c+1, runePad(lines[top+i], w-2), bodySt)
 		}
-		putText(r+vh+1, c+2, runePad("Up/Down scroll, Esc or any key closes", w-4), style(th.panelHint))
+		hint := "Esc or any key closes"
+		if n > vh {
+			hint = "Up/Down scroll, " + hint
+		}
+		putText(r+vh+1, c+2, runePad(hint, max(0, w-4)), style(th.panelHint))
 		flush()
 		k, ok := inkey(100)
 		if !ok || k == "release" || k == "drag" {

@@ -79,6 +79,40 @@ func TestAboutShowsVersionAndBuild(t *testing.T) {
 	if !strings.Contains(aboutText, want) {
 		t.Fatalf("About should show %q, got:\n%s", want, aboutText)
 	}
+	if strings.Contains(aboutText, "Up/Down scroll") {
+		t.Fatalf("About should not show scroll hint when nothing scrolls, got:\n%s", aboutText)
+	}
+	if !strings.Contains(aboutText, "Esc or any key closes") {
+		t.Fatalf("About should show close hint, got:\n%s", aboutText)
+	}
+}
+
+func TestHelpShowsScrollHint(t *testing.T) {
+	t.Setenv("NANOY_CONFIG", filepath.Join(t.TempDir(), ".nanoy"))
+
+	var helpText string
+	previousAfterFlush := afterFlush
+	afterFlush = func() {
+		var lines []string
+		for r := 0; r < rows; r++ {
+			lines = append(lines, scr(r))
+		}
+		frame := strings.Join(lines, "\n")
+		if strings.Contains(frame, "EDIT SHORTCUTS") {
+			helpText = frame
+		}
+	}
+	defer func() { afterFlush = previousAfterFlush }()
+
+	seq := strings.Join([]string{"\x1bOP", "x", "\x11"}, "\x00")
+	_, code := runNanoy(t, seq)
+	if code != 0 {
+		t.Fatalf("Help end-to-end exit code %d", code)
+	}
+	wantHint := "Up/Down scroll, Esc or any key closes"
+	if !strings.Contains(helpText, wantHint) {
+		t.Fatalf("Help should show %q, got:\n%s", wantHint, helpText)
+	}
 }
 
 func TestRuneHelpers(t *testing.T) {
