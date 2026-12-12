@@ -10,8 +10,8 @@ import (
 	"time"
 )
 
-const ver = "1.0"
-const buildNumber = 1002
+const ver = "1.1"
+const buildNumber = 1003
 
 var (
 	fa = [6]string{"╔", "═", "╗", "║", "╚", "╝"}

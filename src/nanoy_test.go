@@ -409,7 +409,7 @@ func TestEditorOperations(t *testing.T) {
 
 func TestNanoyCLIFlagsAndEndToEnd(t *testing.T) {
 	outStr, code := runNanoy(t, "", "-v")
-	if code != 0 || !strings.Contains(outStr, "nanoy 1.0") {
+	if code != 0 || !strings.Contains(outStr, "nanoy 1.1") {
 		t.Fatalf("-v got %q code %d", outStr, code)
 	}
 	outStr, code = runNanoy(t, "", "-h")

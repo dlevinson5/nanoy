@@ -275,7 +275,7 @@ Behavior:
 
 - **CLI**:
   - `-h`, `--help`: Prints usage & exits 0.
-  - `-v`, `--version`: Prints `nanoy 1.0 (go)` & exits 0.
+  - `-v`, `--version`: Prints `nanoy 1.1 (go)` & exits 0.
   - `--config <path>`: Sets `NANOY_CONFIG` for the session (exits 1 if missing argument).
   - Positional file args: Opening 0 files starts with `untitled.txt`; opening >1 files auto-tiles (`tile(0)`) and focuses `W[0]`.
 - **Testing Harness (`nanoy_test.go`)**:
