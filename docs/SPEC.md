@@ -74,7 +74,7 @@ Modal dialogs and dropdown menus overlay the rendered base screen (`draw()` is c
 
 ### 3.1 Theme Tokens (`uiTheme`)
 
-| Token | Role | `darkTheme` (Default) | `classicTheme` |
+| Token | Role | `darkTheme` (Optional) | `classicTheme` (Default) |
 |---|---|---|---|
 | `desktop` | Background stipple `░` | `c237 on_c233` | `blue on_c7` |
 | `bar` | Top menu bar & bottom bar text | `c250 on_c236` | `black on_c7` |
@@ -120,6 +120,7 @@ Modal dialogs and dropdown menus overlay the rendered base screen (`draw()` is c
 5. **Dialog anatomy (`panel` + `drawbtn`)**:
    - Double border (`╔═╗║╚╝`), `[■]` close button at top-left `(r, c+2..c+4)`, centered `" "+title+" "` truncated to `w-10`, drop shadow `shadow(r, c, h, w, rows-1)`.
    - Pushbuttons (`drawbtn(r, c, lbl, def)`) render `"  " + lbl + "  "` uniformly with `btn`/`btnDef`, and draw `▄` at `(r, c+bw)` and `▀`×`bw` at `(r+1, c+1)` using `btnShadow`.
+   - **Pressed look**: `drawbtn` records each button in `btnReg` (reset by `panel`). On activation (click, Enter, Space, hotkey) dialogs call `pressBtnAt(r, c)` or `pressDefBtn()`, which redraw the button one cell right over its shadow (shadow cells restored to `panelFill`), flush, and hold for `pressDelay` (150 ms; clicks are reported on button-down, so the hold is what makes the pressed look visible) before the dialog acts.
 
 ---
 
@@ -175,6 +176,7 @@ Menus:
 Behavior:
 - `Left`/`Right` switches top menus; `Up`/`Down` skips `"-"` separators; `Enter` executes; `Esc`/`F10` cancels; typing a single character runs the first item whose raw `it.label` starts with that letter (case-insensitive).
 - Mouse click/drag on items updates highlight and timestamp `ct`; mouse release on an item enforces a 90ms highlight flash (`goRun`) before returning `action`.
+- `Help -> About` shows the application version and `buildNumber`; the initial build number is `1000` and it increments by one for each subsequent GitHub change set.
 
 ### 5.2 Standard & Find/Replace Modal Primitives
 
@@ -252,15 +254,15 @@ Behavior:
 
 - **Location**: `$NANOY_CONFIG` if non-empty, else `~/.nanoy` (fallback `.nanoy`).
 - **Defaults (`src/base_config.json`, embedded at compile time)**:
-  - `dark_mode`: `true`
+  - `dark_mode`: `false`
   - `syntax_enabled`: `true`
   - `line_numbers`: `false`
   - `tab_size`: `4`
-  - `default_colors`: `background: "c235"`, `normal: "bold white"`, `keyword: "bold yellow"`, `type: "bold cyan"`, `string: "bold green"`, `comment: "c246"`, `number: "bold magenta"`, `operator: "cyan"`, `function: "yellow"`, `preprocessor: "bold red"`.
+  - `default_colors`: `background: "c17"`, `normal: "bold white"`, `keyword: "bold yellow"`, `type: "bold cyan"`, `string: "bold green"`, `comment: "c7"`, `number: "bold magenta"`, `operator: "cyan"`, `function: "yellow"`, `preprocessor: "bold red"`.
   - Built-in extension mappings: `.py`, `.pyw`, `.pyi`, `.sh`, `.bash`, `.zsh`, `.bashrc`, `.zshrc`, `.c`, `.h`, `.cpp`, `.cc`, `.cxx`, `.hpp`, `.hh`, `.hxx`, `.go`, `.rs`, `.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs`, `.cjs`.
 - **Merge Semantics (`loadConfig`)**:
-  - Uses `*bool` for `dark_mode`, `syntax_enabled`, `line_numbers` so legacy configs omitting `dark_mode` still default to `true`.
-  - If `user.DarkMode != nil`, calls `setDarkMode(base, *user.DarkMode)` before merging `user.DefaultColors`, switching `c235`↔`c17` and `c246`↔`c7` only when at the opposite mode's default.
+  - Uses `*bool` for `dark_mode`, `syntax_enabled`, `line_numbers` so configs omitting `dark_mode` use the bundled default `false`.
+  - If `user.DarkMode != nil`, calls `setDarkMode(base, *user.DarkMode)` before merging `user.DefaultColors`, switching `c17`↔`c235` and `c7`↔`c246` only when at the opposite mode's default.
   - Per-extension entries normalize to lowercase with leading `.` (`normalizeExt`) and merge over `base.Extensions`.
 - **Language Detection (`detectLanguage`)**:
   1. Exact match on lowercase dotfile name (e.g. `.bashrc`) or `filepath.Ext` in `cfg.Extensions`.
@@ -273,7 +275,7 @@ Behavior:
 
 - **CLI**:
   - `-h`, `--help`: Prints usage & exits 0.
-  - `-v`, `--version`: Prints `nanoy 1.0 (go)` & exits 0.
+  - `-v`, `--version`: Prints `nanoy 1.1 (go)` & exits 0.
   - `--config <path>`: Sets `NANOY_CONFIG` for the session (exits 1 if missing argument).
   - Positional file args: Opening 0 files starts with `untitled.txt`; opening >1 files auto-tiles (`tile(0)`) and focuses `W[0]`.
 - **Testing Harness (`nanoy_test.go`)**:
@@ -289,7 +291,7 @@ Behavior:
   2. Handle `action` in `act(a)` and bind any F-key (`fkMap` / `bb`) or editor shortcut (`handleEditorKey`), checking for conflicts with `Alt-O`, `Alt-W`, `Alt-F`, `Alt-E`, `Alt-H`, `Alt-M`.
   3. Update `helpLines` in `ui.go` and `README.md` if user-facing.
 - **Adding a Modal Dialog**:
-  1. Render via `draw()`, `hideCurs()` (or `setCurs` for active input), `th := curTheme()`, `panel(...)`, and `drawbtn(...)`.
+  1. Render via `draw()`, `hideCurs()` (or `setCurs` for active input), `th := curTheme()`, `panel(...)`, and `drawbtn(...)`; call `pressBtnAt`/`pressDefBtn` before acting on a button activation.
   2. Use `th.panelFill`, `th.hdr`/`th.hdrActive`, `th.input`, `th.listItem`/`th.listSel`/`th.listSelBlur`—never hardcode colors.
   3. Clamp dimensions to `cols`/`rows`, handle `eof`, `esc`, `release`/`drag` ignore, and mouse close `[■]` + outside click.
 - **Adding a Theme Token**:

@@ -14,7 +14,16 @@ When adding new features or functionality to `nanoy`, use the **superpowers** sk
 - **Design first (`brainstorming`)**: Explore requirements, consult [docs/SPEC.md](docs/SPEC.md) and existing conventions, and agree on the design before writing implementation code.
 - **Plan (`writing-plans`)**: Consult [docs/SPEC.md](docs/SPEC.md) (including its Feature Extension Checklists, keybinding/theme rules, and dialog specs) when planning new features, and break multi-step changes into concrete tasks referencing exact files, symbols, and tests.
 - **Implement with TDD (`test-driven-development`, `executing-plans` / `subagent-driven-development`)**: Write failing tests in `src/nanoy_test.go` first, implement minimal clean changes, and keep each step verified.
-- **Verify (`verification-before-completion`)**: Run `make test && make build` and confirm all checks pass before reporting work complete.
+- **Verify (`verification-before-completion`)**: Always run Go linting (`gofmt -l src/`, `make vet`, `go fix -diff ./src` if supported, and any available linters such as `golangci-lint`, `staticcheck`, or IDE inspections via `jetbrains_air_ide` `get_file_problems --errorsOnly false`), fix all lint and build warnings, and run `make test && make build` to confirm all checks pass before reporting work complete.
+
+## GitHub Branches, Pull Requests, and Build Number
+
+- Manage features and other changes on separate GitFlow-style branches named `<type>/<YYYY-MM-DD>/<branch-description>`, using the current local date without a time and a short, hyphenated description (for example, `feature/2026-12-12/add-search`). Use an appropriate type such as `feature`, `release`, or `hotfix`.
+- Before starting a new feature, ask the user about creating a separate branch and obtain approval before creating or switching branches. Do not commit directly to a shared branch unless explicitly instructed.
+- When preparing a GitHub change without a supplied commit description, use `Update nanoy: <brief summary of changes>` as the default commit subject.
+- When asked to push changes, prepare a default pull request title of `Update nanoy: <brief summary of changes>` and a description with `Summary` and `Verification` sections describing the actual changes and checks performed, unless the user supplies them. Do not create a pull request unless explicitly requested.
+- The About dialog build number is `buildNumber` in `src/ui.go`, initially `1000`; increment it by exactly one for each subsequent change set prepared for GitHub. Repeated local builds and tests do not increment it.
+- Do not commit or push unless explicitly requested.
 
 ## Repository Layout
 
@@ -44,7 +53,7 @@ make build   # CGO_ENABLED=0 static binary -> bin/nanoy
 make cross   # cross-compile linux/{amd64,arm64,armv7,armv6} & darwin/{amd64,arm64} -> dist/
 ```
 
-Always run `make test && make build` before reporting work complete.
+Always run Go linting (`gofmt -l src/`, `make vet`, `go fix -diff ./src` if supported, and any available Go linters such as `golangci-lint`, `staticcheck`, or IDE inspections via `jetbrains_air_ide` `get_file_problems --errorsOnly false`), fix all lint and build warnings, and run `make test && make build` before reporting work complete.
 
 ## Non-Negotiable Technical Guidelines
 
@@ -62,7 +71,7 @@ Always run `make test && make build` before reporting work complete.
    - Only `SIGWINCH`, `SIGTERM`, and `SIGHUP` are trapped in `tty(true)` (only when `in == os.Stdin`). Tests replace `in` and `out`, so keep TTY/ioctl guards checking `in == io.Reader(os.Stdin)`.
 
 4. **Theme & Look-and-Feel Rules**:
-   - **Dark Mode is default** (`"dark_mode": true` in `src/base_config.json`, `"background": "c235"`, `"comment": "c246"`).
+   - **Classic Mode is default** (`"dark_mode": false` in `src/base_config.json`, `"background": "c17"`, `"comment": "c7"`).
    - **No blue or cyan in `darkTheme`**: Dark Mode chrome uses neutral dark greys (`c233`–`c238`) with bright white (`bold white` or `c232 on_c255`) for active tabs, selected items, default buttons, shortcut badges, and active headers. Only `msgBar` (`on_c124` red), `tabDirty` (`bold yellow`), and `winDrag` (`bold green`) carry semantic status hues.
    - **Do NOT use `bold black` on light backgrounds**: Terminal emulators such as macOS Terminal / iTerm2 often render `bold black` as dark grey when "Use bright colors for bold text" is enabled. Use `c232 on_c255` for crisp dark text on bright white backgrounds.
    - **Preserve Classic Mode (`classicTheme`)**: Keep the authentic Turbo Vision blue/silver/cyan/green look intact when `dark_mode: false`. Use `setDarkMode(cfg, on)` so toggling preserves custom non-default user `Background` and `Comment` values.
@@ -82,7 +91,7 @@ Always run `make test && make build` before reporting work complete.
 
 6. **Syntax Highlighting & Config Rules**:
    - Call `invalidateHL(v, line)` whenever buffer lines change; `lineRoles` maintains a lazy per-line cache (`hlValid`, `hlOut`).
-   - `loadConfig()` merges user JSON (`~/.nanoy` or `$NANOY_CONFIG`) over `baseConfigJSON` using pointer booleans (`*bool`) so omitting a boolean preserves the base default (`dark_mode: true`, `syntax_enabled: true`).
+   - `loadConfig()` merges user JSON (`~/.nanoy` or `$NANOY_CONFIG`) over `baseConfigJSON` using pointer booleans (`*bool`) so omitting a boolean preserves the base default (`dark_mode: false`, `syntax_enabled: true`).
    - When adding fields to `Config`, update `base_config.json`, `Config` and the anonymous `user` struct in `loadConfig()`, `cloneConfig` if reference types are added, and `configDialog()` if user-editable.
 
 7. **Testing Conventions (`src/nanoy_test.go`)**:

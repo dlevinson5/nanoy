@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -50,6 +51,68 @@ func scr(r int) string {
 		b.WriteRune(back[r*cols+c].r)
 	}
 	return strings.TrimRight(b.String(), " ")
+}
+
+func TestAboutShowsVersionAndBuild(t *testing.T) {
+	t.Setenv("NANOY_CONFIG", filepath.Join(t.TempDir(), ".nanoy"))
+
+	var aboutText string
+	previousAfterFlush := afterFlush
+	afterFlush = func() {
+		var lines []string
+		for r := 0; r < rows; r++ {
+			lines = append(lines, scr(r))
+		}
+		frame := strings.Join(lines, "\n")
+		if strings.Contains(frame, "by David Levinson") {
+			aboutText = frame
+		}
+	}
+	defer func() { afterFlush = previousAfterFlush }()
+
+	seq := strings.Join([]string{"\x1b", "h", "\x1b[B", "\r", "x", "\x11"}, "\x00")
+	_, code := runNanoy(t, seq)
+	if code != 0 {
+		t.Fatalf("About end-to-end exit code %d", code)
+	}
+	want := fmt.Sprintf("nanoy %s (build %d), by David Levinson", ver, buildNumber)
+	if !strings.Contains(aboutText, want) {
+		t.Fatalf("About should show %q, got:\n%s", want, aboutText)
+	}
+	if strings.Contains(aboutText, "Up/Down scroll") {
+		t.Fatalf("About should not show scroll hint when nothing scrolls, got:\n%s", aboutText)
+	}
+	if strings.Contains(aboutText, "any key closes") {
+		t.Fatalf("About should not show a close hint, got:\n%s", aboutText)
+	}
+}
+
+func TestHelpShowsScrollHint(t *testing.T) {
+	t.Setenv("NANOY_CONFIG", filepath.Join(t.TempDir(), ".nanoy"))
+
+	var helpText string
+	previousAfterFlush := afterFlush
+	afterFlush = func() {
+		var lines []string
+		for r := 0; r < rows; r++ {
+			lines = append(lines, scr(r))
+		}
+		frame := strings.Join(lines, "\n")
+		if strings.Contains(frame, "EDIT SHORTCUTS") {
+			helpText = frame
+		}
+	}
+	defer func() { afterFlush = previousAfterFlush }()
+
+	seq := strings.Join([]string{"\x1bOP", "x", "\x11"}, "\x00")
+	_, code := runNanoy(t, seq)
+	if code != 0 {
+		t.Fatalf("Help end-to-end exit code %d", code)
+	}
+	wantHint := "Up/Down scroll, Esc or any key closes"
+	if !strings.Contains(helpText, wantHint) {
+		t.Fatalf("Help should show %q, got:\n%s", wantHint, helpText)
+	}
 }
 
 func TestRuneHelpers(t *testing.T) {
@@ -346,7 +409,7 @@ func TestEditorOperations(t *testing.T) {
 
 func TestNanoyCLIFlagsAndEndToEnd(t *testing.T) {
 	outStr, code := runNanoy(t, "", "-v")
-	if code != 0 || !strings.Contains(outStr, "nanoy 1.0") {
+	if code != 0 || !strings.Contains(outStr, "nanoy 1.1") {
 		t.Fatalf("-v got %q code %d", outStr, code)
 	}
 	outStr, code = runNanoy(t, "", "-h")
@@ -422,41 +485,99 @@ func TestDarkModeDefaultAndToggle(t *testing.T) {
 	cfgFile := filepath.Join(tmp, ".nanoy")
 	t.Setenv("NANOY_CONFIG", cfgFile)
 
-	// 1. Default base config has DarkMode enabled and dark grey background
+	// 1. Default base config uses the classic theme and colors.
 	base := loadBaseConfig()
-	if !base.DarkMode {
-		t.Fatal("expected DarkMode to be enabled by default")
+	if base.DarkMode {
+		t.Fatal("expected DarkMode to be disabled by default")
 	}
-	if base.DefaultColors.Background != "c235" {
-		t.Fatalf("expected default dark background c235, got %q", base.DefaultColors.Background)
+	if base.DefaultColors.Background != "c17" || base.DefaultColors.Comment != "c7" {
+		t.Fatalf("expected default classic colors background=c17 comment=c7, got background=%q comment=%q", base.DefaultColors.Background, base.DefaultColors.Comment)
 	}
 
-	// 2. Omitting dark_mode in .nanoy still defaults to true
+	// 2. Missing and partial user configs still use the classic default.
+	loaded, err := loadConfig()
+	if err != nil {
+		t.Fatalf("loadConfig without user config: %v", err)
+	}
+	if loaded.DarkMode || loaded.DefaultColors.Background != "c17" || loaded.DefaultColors.Comment != "c7" {
+		t.Fatalf("expected classic defaults without user config, got DarkMode=%v background=%q comment=%q", loaded.DarkMode, loaded.DefaultColors.Background, loaded.DefaultColors.Comment)
+	}
 	if err := os.WriteFile(cfgFile, []byte("{\"line_numbers\": true}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	loaded, err := loadConfig()
+	loaded, err = loadConfig()
 	if err != nil {
 		t.Fatalf("loadConfig: %v", err)
 	}
-	if !loaded.DarkMode || !loaded.LineNumbers {
-		t.Fatalf("expected DarkMode=true and LineNumbers=true, got DarkMode=%v LineNumbers=%v", loaded.DarkMode, loaded.LineNumbers)
+	if loaded.DarkMode || !loaded.LineNumbers || loaded.DefaultColors.Background != "c17" || loaded.DefaultColors.Comment != "c7" {
+		t.Fatalf("expected classic defaults and LineNumbers=true, got DarkMode=%v LineNumbers=%v background=%q comment=%q", loaded.DarkMode, loaded.LineNumbers, loaded.DefaultColors.Background, loaded.DefaultColors.Comment)
 	}
 
-	// 3. Draw in Dark Mode uses dark grey UI chrome and c235 editor background
+	// The nil-config fallback also selects classic mode.
+	cfg = nil
+	previewDarkMode = nil
+	if isDarkMode() {
+		t.Fatal("expected nil-config theme fallback to be classic")
+	}
+
+	// Startup rendering uses classic chrome and c17 editor background.
 	resetTerm()
 	resetUI()
-	cfg = cloneConfig(base)
+	cfg = cloneConfig(loaded)
 	openWin("")
 	draw()
 	menuBg := styleMeta[back[0].s].bg
 	winBorderBg := styleMeta[back[1*cols].s].bg
 	winInnerBg := styleMeta[back[2*cols+2].s].bg
-	if menuBg != 236 {
-		t.Fatalf("expected dark mode menu bar bg 236, got %d", menuBg)
+	if menuBg != 7 {
+		t.Fatalf("expected classic menu bar bg 7, got %d", menuBg)
 	}
-	if winBorderBg != 235 || winInnerBg != 235 {
-		t.Fatalf("expected dark mode window bg 235 (border=%d inner=%d)", winBorderBg, winInnerBg)
+	if winBorderBg != 17 || winInnerBg != 17 {
+		t.Fatalf("expected classic window bg 17 (border=%d inner=%d)", winBorderBg, winInnerBg)
+	}
+
+	// Explicitly enabling Dark Mode still selects the dark defaults.
+	if err := os.WriteFile(cfgFile, []byte("{\"dark_mode\": true}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	loadedDark, err := loadConfig()
+	if err != nil {
+		t.Fatalf("loadConfig dark_mode=true: %v", err)
+	}
+	if !loadedDark.DarkMode || loadedDark.DefaultColors.Background != "c235" || loadedDark.DefaultColors.Comment != "c246" {
+		t.Fatalf("expected dark defaults from explicit dark_mode=true, got DarkMode=%v background=%q comment=%q", loadedDark.DarkMode, loadedDark.DefaultColors.Background, loadedDark.DefaultColors.Comment)
+	}
+	if err := os.WriteFile(cfgFile, []byte("{\"dark_mode\": false}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	loadedClassic, err := loadConfig()
+	if err != nil {
+		t.Fatalf("loadConfig dark_mode=false: %v", err)
+	}
+	if loadedClassic.DarkMode || loadedClassic.DefaultColors.Background != "c17" || loadedClassic.DefaultColors.Comment != "c7" {
+		t.Fatalf("expected classic defaults from explicit dark_mode=false, got DarkMode=%v background=%q comment=%q", loadedClassic.DarkMode, loadedClassic.DefaultColors.Background, loadedClassic.DefaultColors.Comment)
+	}
+	if err := os.WriteFile(cfgFile, []byte("{\"dark_mode\": true, \"default_colors\": {\"background\": \"black\", \"comment\": \"magenta\"}}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	loadedCustom, err := loadConfig()
+	if err != nil {
+		t.Fatalf("loadConfig with custom colors: %v", err)
+	}
+	if !loadedCustom.DarkMode || loadedCustom.DefaultColors.Background != "black" || loadedCustom.DefaultColors.Comment != "magenta" {
+		t.Fatalf("expected custom colors to survive explicit dark mode, got DarkMode=%v background=%q comment=%q", loadedCustom.DarkMode, loadedCustom.DefaultColors.Background, loadedCustom.DefaultColors.Comment)
+	}
+
+	resetTerm()
+	resetUI()
+	cfg = cloneConfig(loadedDark)
+	openWin("")
+	draw()
+	if got := styleMeta[back[0].s].bg; got != 236 {
+		t.Fatalf("expected dark mode menu bar bg 236, got %d", got)
+	}
+	if borderBg, innerBg := styleMeta[back[1*cols].s].bg, styleMeta[back[2*cols+2].s].bg; borderBg != 235 || innerBg != 235 {
+		t.Fatalf("expected dark mode window bg 235 (border=%d inner=%d)", borderBg, innerBg)
 	}
 	for _, spec := range []string{
 		darkTheme.desktop, darkTheme.bar, darkTheme.barKey, darkTheme.menuSel,
@@ -476,7 +597,7 @@ func TestDarkModeDefaultAndToggle(t *testing.T) {
 		t.Fatalf("expected dark mode active tab bg 255 (bright white), got %d", tabBg)
 	}
 
-	// 4. Options -> Dark mode menu item exists and act("toggledark") switches to classic blue/silver theme
+	// Options -> Dark mode menu item exists and toggling switches between themes.
 	hasDarkMenu := false
 	for _, it := range mi[3] {
 		if it.action == "toggledark" && it.label == "Dark mode" {
@@ -486,50 +607,20 @@ func TestDarkModeDefaultAndToggle(t *testing.T) {
 	if !hasDarkMenu {
 		t.Fatal("expected 'Dark mode' item in Options menu")
 	}
+	cfg = cloneConfig(loadedCustom)
 	act("toggledark")
 	if cfg.DarkMode {
 		t.Fatal("expected DarkMode=false after toggledark")
 	}
-	if cfg.DefaultColors.Background != "c17" {
-		t.Fatalf("expected classic dark blue background c17 after toggling dark mode off, got %q", cfg.DefaultColors.Background)
+	if cfg.DefaultColors.Background != "black" || cfg.DefaultColors.Comment != "magenta" {
+		t.Fatalf("expected custom colors to be preserved after toggling, got background=%q comment=%q", cfg.DefaultColors.Background, cfg.DefaultColors.Comment)
 	}
-	draw()
-	if got := styleMeta[back[0].s].bg; got != 7 {
-		t.Fatalf("expected classic menu bar bg 7, got %d", got)
-	}
-	if got := styleMeta[back[1*cols].s].bg; got != 17 {
-		t.Fatalf("expected classic window border bg 17 (dark blue), got %d", got)
-	}
-	if got := styleMeta[back[2*cols+2].s].bg; got != 17 {
-		t.Fatalf("expected classic editor bg 17 (dark blue), got %d", got)
-	}
-
-	// Toggling dark mode back on switches c17 back to c235
 	act("toggledark")
-	if !cfg.DarkMode || cfg.DefaultColors.Background != "c235" {
-		t.Fatalf("expected dark mode bg c235 after toggling back on, got DarkMode=%v bg=%q", cfg.DarkMode, cfg.DefaultColors.Background)
+	if !cfg.DarkMode || cfg.DefaultColors.Background != "black" || cfg.DefaultColors.Comment != "magenta" {
+		t.Fatalf("expected custom colors to survive toggling back, got DarkMode=%v background=%q comment=%q", cfg.DarkMode, cfg.DefaultColors.Background, cfg.DefaultColors.Comment)
 	}
 
-	// Custom background is preserved when toggling Dark Mode
-	cfg.DefaultColors.Background = "black"
-	act("toggledark")
-	if cfg.DarkMode || cfg.DefaultColors.Background != "black" {
-		t.Fatalf("expected custom background black to be preserved, got DarkMode=%v bg=%q", cfg.DarkMode, cfg.DefaultColors.Background)
-	}
-
-	// Loading config with dark_mode=false uses dark blue c17 background
-	if err := os.WriteFile(cfgFile, []byte("{\"dark_mode\": false}\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	loadedClassic, err := loadConfig()
-	if err != nil {
-		t.Fatalf("loadConfig dark_mode=false: %v", err)
-	}
-	if loadedClassic.DarkMode || loadedClassic.DefaultColors.Background != "c17" {
-		t.Fatalf("expected DarkMode=false and bg=c17 from config, got DarkMode=%v bg=%q", loadedClassic.DarkMode, loadedClassic.DefaultColors.Background)
-	}
-
-	// 5. End-to-end: F12 -> 'd' toggles dark mode off -> Enter saves dark_mode=false -> Ctrl-Q quits
+	// End-to-end: F12 toggles Dark Mode on from the classic default and persists it.
 	_ = os.Remove(cfgFile)
 	seq := strings.Join([]string{
 		"\x1b[24~", "d", "\r",
@@ -543,11 +634,11 @@ func TestDarkModeDefaultAndToggle(t *testing.T) {
 	if err != nil {
 		t.Fatalf("loadConfig after F12 dark toggle: %v", err)
 	}
-	if reloaded.DarkMode {
-		t.Fatal("expected dark_mode=false to be persisted after F12 + d + Enter")
+	if !reloaded.DarkMode {
+		t.Fatal("expected dark_mode=true to be persisted after F12 + d + Enter")
 	}
-	if reloaded.DefaultColors.Background != "c17" {
-		t.Fatalf("expected classic dark blue c17 background persisted when dark_mode=false, got %q", reloaded.DefaultColors.Background)
+	if reloaded.DefaultColors.Background != "c235" || reloaded.DefaultColors.Comment != "c246" {
+		t.Fatalf("expected dark colors persisted after F12 toggle, got background=%q comment=%q", reloaded.DefaultColors.Background, reloaded.DefaultColors.Comment)
 	}
 }
 
@@ -738,6 +829,184 @@ func TestMenuNoFirstLetterHighlight(t *testing.T) {
 	}
 }
 
+func TestMenuLabelsAndStylesAcrossThemes(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		dark bool
+	}{
+		{"dark", true},
+		{"classic", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tmp := t.TempDir()
+			configFile := filepath.Join(tmp, ".nanoy")
+			darkMode := "false"
+			if tc.dark {
+				darkMode = "true"
+			}
+			if err := os.WriteFile(configFile, []byte(`{"dark_mode":`+darkMode+`}`), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("NANOY_CONFIG", configFile)
+
+			seenMenus := make([]bool, len(mn))
+			selectedRows := make([][]int, len(mn))
+			checkText := func(row, col int, text string, wantStyle uint32, what string) {
+				for i := 0; i < runeLen(text); i++ {
+					cell := back[row*cols+col+i]
+					if got := string(cell.r); got != runeAt(text, i) {
+						t.Errorf("%s character %d = %q, want %q", what, i, got, runeAt(text, i))
+					}
+					if cell.s != wantStyle {
+						t.Errorf("%s character %d has style %d, want uniform style %d", what, i, cell.s, wantStyle)
+					}
+				}
+			}
+
+			previousAfterFlush := afterFlush
+			afterFlush = func() {
+				if MO < 0 {
+					return
+				}
+				menuIndex := MO
+				seenMenus[menuIndex] = true
+				th := curTheme()
+				barStyle := style(th.bar)
+				selectedStyle := style(th.menuSel)
+				boxStyle := style(th.menuBox)
+				if selectedStyle == boxStyle {
+					t.Errorf("%s theme uses the same style for selected and unselected menu rows", tc.name)
+				}
+				for i, title := range mn {
+					wantStyle := barStyle
+					if i == menuIndex {
+						wantStyle = selectedStyle
+					}
+					checkText(0, MX[i]+1, title, wantStyle, "menu title "+title)
+				}
+
+				items := mi[menuIndex]
+				menuWidth := 0
+				for _, it := range items {
+					menuWidth = max(menuWidth, runeLen(mlabel(it))+runeLen(it.key))
+				}
+				menuWidth += 8
+				menuCol := min(MX[menuIndex], cols-menuWidth-2)
+				menuCol = max(0, menuCol)
+				selectedIndex := -1
+				for i, it := range items {
+					if it.label == "-" {
+						continue
+					}
+					label := mlabel(it)
+					row := i + 2
+					labelCol := menuCol + 3
+					rowStyle := back[row*cols+labelCol].s
+					if rowStyle == selectedStyle {
+						if selectedIndex >= 0 {
+							t.Errorf("%s menu has multiple selected rows", mn[menuIndex])
+						}
+						selectedIndex = i
+					} else if rowStyle != boxStyle {
+						t.Errorf("%s menu row %q has unexpected style %d", mn[menuIndex], label, rowStyle)
+					}
+					checkText(row, labelCol, label, rowStyle, mn[menuIndex]+" label "+label)
+					if it.key != "" {
+						keyCol := menuCol + menuWidth - runeLen(it.key) - 3
+						checkText(row, keyCol, it.key, rowStyle, mn[menuIndex]+" shortcut "+it.key)
+					}
+					if it.action == "toggledark" || it.action == "togglesyn" || it.action == "toggleln" {
+						wantMarker := "[ ]"
+						checked := it.action == "toggledark" && isDarkMode() ||
+							it.action == "togglesyn" && cfg != nil && cfg.SyntaxEnabled ||
+							it.action == "toggleln" && cfg != nil && cfg.LineNumbers
+						if checked {
+							wantMarker = "[x]"
+						}
+						if runeSlice(label, 0, 3) != wantMarker {
+							t.Errorf("%s checkbox label = %q, want marker %q", it.action, label, wantMarker)
+						}
+					}
+				}
+				if selectedIndex < 0 {
+					t.Errorf("%s menu has no selected row", mn[menuIndex])
+				} else {
+					selectedRows[menuIndex] = append(selectedRows[menuIndex], selectedIndex)
+				}
+			}
+			defer func() { afterFlush = previousAfterFlush }()
+
+			keysIn := []string{"\x1b[21~"}
+			for menuIndex, items := range mi {
+				selectable := 0
+				for _, it := range items {
+					if it.label != "-" {
+						selectable++
+					}
+				}
+				for i := 1; i < selectable; i++ {
+					keysIn = append(keysIn, "\x1b[B")
+				}
+				if menuIndex < len(mi)-1 {
+					keysIn = append(keysIn, "\x1b[C")
+				}
+			}
+			keysIn = append(keysIn, "\x1b", "\x11")
+			_, code := runNanoy(t, strings.Join(keysIn, "\x00"))
+			if code != 0 {
+				t.Fatalf("exit code %d", code)
+			}
+
+			for menuIndex, items := range mi {
+				if !seenMenus[menuIndex] {
+					t.Errorf("did not observe %s menu", mn[menuIndex])
+				}
+				var wantSelection []int
+				selected := 0
+				wantSelection = append(wantSelection, selected)
+				for i := 1; i < len(selectedRows[menuIndex]); i++ {
+					for {
+						selected = (selected + 1) % len(items)
+						if items[selected].label != "-" {
+							break
+						}
+					}
+					wantSelection = append(wantSelection, selected)
+				}
+				gotSelection := selectedRows[menuIndex]
+				if len(gotSelection) != len(wantSelection) {
+					t.Errorf("%s selected-row observations = %v, want %v", mn[menuIndex], gotSelection, wantSelection)
+					continue
+				}
+				for i := range wantSelection {
+					if gotSelection[i] != wantSelection[i] {
+						t.Errorf("%s selected row at step %d = %d, want %d (sequence %v)", mn[menuIndex], i, gotSelection[i], wantSelection[i], gotSelection)
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestMenuMnemonicSelectionCaseInsensitive(t *testing.T) {
+	for _, key := range []string{"n", "N"} {
+		t.Run(key, func(t *testing.T) {
+			t.Setenv("NANOY_CONFIG", filepath.Join(t.TempDir(), ".nanoy"))
+			previousIn, previousOut := in, out
+			resetTerm()
+			resetUI()
+			in = &chunkReader{c: []string{key}}
+			out = &bytes.Buffer{}
+			defer func() {
+				in, out = previousIn, previousOut
+			}()
+			if got := domenu(0); got != "new" {
+				t.Fatalf("mnemonic %q selected action %q, want %q", key, got, "new")
+			}
+		})
+	}
+}
+
 func TestFindNextShortcuts(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("NANOY_CONFIG", filepath.Join(tmp, ".nanoy"))
@@ -813,7 +1082,11 @@ func TestFindNextShortcuts(t *testing.T) {
 
 func TestWindowsNotepadEditEndToEnd(t *testing.T) {
 	tmp := t.TempDir()
-	t.Setenv("NANOY_CONFIG", filepath.Join(tmp, ".nanoy"))
+	configFile := filepath.Join(tmp, ".nanoy")
+	t.Setenv("NANOY_CONFIG", configFile)
+	if err := os.WriteFile(configFile, []byte(`{"dark_mode":true}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	f1 := filepath.Join(tmp, "doc.txt")
 	f2 := filepath.Join(tmp, "other.txt")
 	if err := os.WriteFile(f1, []byte("hello world\nsecond line\n"), 0o644); err != nil {
@@ -1062,5 +1335,102 @@ func TestButtonsNoHighlightAndDialogTabOrder(t *testing.T) {
 	}
 	if _, err := os.Stat(cfgPath); !os.IsNotExist(err) {
 		t.Fatalf("expected F12 Cancel via Tab not to write %s (err=%v)", cfgPath, err)
+	}
+}
+
+func TestButtonPressMovesOverShadow(t *testing.T) {
+	t.Setenv("NANOY_CONFIG", filepath.Join(t.TempDir(), ".nanoy"))
+	oo, od := out, pressDelay
+	out, pressDelay = &bytes.Buffer{}, 0
+	defer func() { out, pressDelay = oo, od }()
+
+	for _, dark := range []bool{false, true} {
+		resetTerm()
+		resetUI()
+		cfg = loadBaseConfig()
+		setDarkMode(cfg, dark)
+		cols, rows = 80, 24
+		ensure()
+		panel(2, 5, 8, 40, "T")
+		bw := drawbtn(4, 10, "OK", true)
+		if len(btnReg) != 1 {
+			t.Fatalf("dark=%v: expected 1 registered button, got %d", dark, len(btnReg))
+		}
+		if back[4*cols+12].r != 'O' || back[4*cols+10+bw].r != '▄' || back[5*cols+11].r != '▀' {
+			t.Fatalf("dark=%v: unexpected unpressed button rendering", dark)
+		}
+		fillSt := back[3*cols+10].s
+
+		pressBtnAt(4, 11)
+
+		if back[4*cols+13].r != 'O' || back[4*cols+14].r != 'K' {
+			t.Fatalf("dark=%v: label did not move right by one: %q %q", dark, back[4*cols+13].r, back[4*cols+14].r)
+		}
+		if back[4*cols+10].r != ' ' || back[4*cols+10].s != fillSt {
+			t.Fatalf("dark=%v: original left cell not restored to panel fill", dark)
+		}
+		if back[4*cols+10+bw].r == '▄' {
+			t.Fatalf("dark=%v: right shadow still visible after press", dark)
+		}
+		for i := 0; i < bw; i++ {
+			if back[5*cols+11+i].r != ' ' || back[5*cols+11+i].s != fillSt {
+				t.Fatalf("dark=%v: bottom shadow cell %d not cleared", dark, i)
+			}
+		}
+		if back[4*cols+10+bw].s != back[4*cols+11].s {
+			t.Fatalf("dark=%v: pressed face should extend over former shadow column", dark)
+		}
+	}
+
+	// A press from the keyboard hits the default button; a stale position is a no-op.
+	resetTerm()
+	resetUI()
+	cols, rows = 80, 24
+	ensure()
+	panel(2, 5, 8, 40, "T")
+	drawbtn(4, 10, "OK", false)
+	drawbtn(4, 20, "Cancel", true)
+	pressDefBtn()
+	if back[4*cols+23].r != 'C' || back[4*cols+12].r != 'O' {
+		t.Fatalf("pressDefBtn should move only the default button: %q %q", back[4*cols+23].r, back[4*cols+12].r)
+	}
+	pressBtnAt(10, 10)
+}
+
+func TestMouseClickShowsPressedButton(t *testing.T) {
+	t.Setenv("NANOY_CONFIG", filepath.Join(t.TempDir(), ".nanoy"))
+	od := pressDelay
+	pressDelay = 0
+	defer func() { pressDelay = od }()
+
+	// Quit confirmation on 80x24: panel at row 9, col 18; buttons on row 13 from col 24.
+	const btnRow, btnCol = 13, 24
+	sawIdle, sawPressed := false, false
+	oa := afterFlush
+	afterFlush = func() {
+		if !strings.Contains(scr(9), "Confirm") {
+			return
+		}
+		switch back[btnRow*cols+btnCol+2].r {
+		case 'Y':
+			sawIdle = true
+		case ' ':
+			if back[btnRow*cols+btnCol+3].r == 'Y' {
+				sawPressed = true
+			}
+		}
+	}
+	defer func() { afterFlush = oa }()
+
+	click := fmt.Sprintf("\x1b[<0;%d;%dM", btnCol+4, btnRow+1)
+	_, code := runNanoy(t, strings.Join([]string{"x", "\x11", click}, "\x00"))
+	if code != 0 {
+		t.Fatalf("exit code %d", code)
+	}
+	if !sawIdle {
+		t.Fatal("never saw the unpressed Yes button")
+	}
+	if !sawPressed {
+		t.Fatal("mouse click on Yes did not render the pressed button")
 	}
 }
