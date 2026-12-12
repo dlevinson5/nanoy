@@ -1,15 +1,15 @@
 {
-  "dark_mode": true,
+  "dark_mode": false,
   "syntax_enabled": true,
   "line_numbers": false,
   "tab_size": 4,
   "default_colors": {
-    "background": "c235",
+    "background": "c17",
     "normal": "bold white",
     "keyword": "bold yellow",
     "type": "bold cyan",
     "string": "bold green",
-    "comment": "c246",
+    "comment": "c7",
     "number": "bold magenta",
     "operator": "cyan",
     "function": "yellow",

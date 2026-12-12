@@ -11,6 +11,7 @@ import (
 )
 
 const ver = "1.0"
+const buildNumber = 1000
 
 var (
 	fa = [6]string{"╔", "═", "╗", "║", "╚", "╝"}
@@ -273,7 +274,7 @@ func isDarkMode() bool {
 	if cfg != nil {
 		return cfg.DarkMode
 	}
-	return true
+	return false
 }
 
 func curTheme() uiTheme {
@@ -3148,7 +3149,7 @@ func act(a string) {
 		note("Help", helpLines)
 	case "about":
 		note("About", []string{
-			fmt.Sprintf("  nanoy %s, by David Levinson", ver),
+			fmt.Sprintf("  nanoy %s (build %d), by David Levinson", ver, buildNumber),
 			"  A multi-window text editor with Borland C / Turbo Vision UI.",
 			"",
 			"  Syntax highlighting: Python, Bash, C/C++, Go, Rust, TypeScript, JS.",

@@ -74,7 +74,7 @@ Modal dialogs and dropdown menus overlay the rendered base screen (`draw()` is c
 
 ### 3.1 Theme Tokens (`uiTheme`)
 
-| Token | Role | `darkTheme` (Default) | `classicTheme` |
+| Token | Role | `darkTheme` (Optional) | `classicTheme` (Default) |
 |---|---|---|---|
 | `desktop` | Background stipple `░` | `c237 on_c233` | `blue on_c7` |
 | `bar` | Top menu bar & bottom bar text | `c250 on_c236` | `black on_c7` |
@@ -175,6 +175,7 @@ Menus:
 Behavior:
 - `Left`/`Right` switches top menus; `Up`/`Down` skips `"-"` separators; `Enter` executes; `Esc`/`F10` cancels; typing a single character runs the first item whose raw `it.label` starts with that letter (case-insensitive).
 - Mouse click/drag on items updates highlight and timestamp `ct`; mouse release on an item enforces a 90ms highlight flash (`goRun`) before returning `action`.
+- `Help -> About` shows the application version and `buildNumber`; the initial build number is `1000` and it increments by one for each subsequent GitHub change set.
 
 ### 5.2 Standard & Find/Replace Modal Primitives
 
@@ -252,15 +253,15 @@ Behavior:
 
 - **Location**: `$NANOY_CONFIG` if non-empty, else `~/.nanoy` (fallback `.nanoy`).
 - **Defaults (`src/base_config.json`, embedded at compile time)**:
-  - `dark_mode`: `true`
+  - `dark_mode`: `false`
   - `syntax_enabled`: `true`
   - `line_numbers`: `false`
   - `tab_size`: `4`
-  - `default_colors`: `background: "c235"`, `normal: "bold white"`, `keyword: "bold yellow"`, `type: "bold cyan"`, `string: "bold green"`, `comment: "c246"`, `number: "bold magenta"`, `operator: "cyan"`, `function: "yellow"`, `preprocessor: "bold red"`.
+  - `default_colors`: `background: "c17"`, `normal: "bold white"`, `keyword: "bold yellow"`, `type: "bold cyan"`, `string: "bold green"`, `comment: "c7"`, `number: "bold magenta"`, `operator: "cyan"`, `function: "yellow"`, `preprocessor: "bold red"`.
   - Built-in extension mappings: `.py`, `.pyw`, `.pyi`, `.sh`, `.bash`, `.zsh`, `.bashrc`, `.zshrc`, `.c`, `.h`, `.cpp`, `.cc`, `.cxx`, `.hpp`, `.hh`, `.hxx`, `.go`, `.rs`, `.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs`, `.cjs`.
 - **Merge Semantics (`loadConfig`)**:
-  - Uses `*bool` for `dark_mode`, `syntax_enabled`, `line_numbers` so legacy configs omitting `dark_mode` still default to `true`.
-  - If `user.DarkMode != nil`, calls `setDarkMode(base, *user.DarkMode)` before merging `user.DefaultColors`, switching `c235`↔`c17` and `c246`↔`c7` only when at the opposite mode's default.
+  - Uses `*bool` for `dark_mode`, `syntax_enabled`, `line_numbers` so configs omitting `dark_mode` use the bundled default `false`.
+  - If `user.DarkMode != nil`, calls `setDarkMode(base, *user.DarkMode)` before merging `user.DefaultColors`, switching `c17`↔`c235` and `c7`↔`c246` only when at the opposite mode's default.
   - Per-extension entries normalize to lowercase with leading `.` (`normalizeExt`) and merge over `base.Extensions`.
 - **Language Detection (`detectLanguage`)**:
   1. Exact match on lowercase dotfile name (e.g. `.bashrc`) or `filepath.Ext` in `cfg.Extensions`.

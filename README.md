@@ -9,8 +9,8 @@ You can open, tile, cascade, move, resize, and edit multiple files simultaneousl
 ## Features
 
 - **Pure Go, zero dependencies**: Compiles to a single static binary (`CGO_ENABLED=0`) for Linux, Raspberry Pi, and macOS.
-- **Multi-file Borland C / Turbo Vision UI (Dark Mode by default)**:
-  - Sleek dark grey Dark Mode interface enabled by default (toggleable to the classic dark-blue/silver Turbo Vision theme via **Options → Dark mode** or `D` in `F12`).
+- **Multi-file Borland C / Turbo Vision UI (Classic Mode by default)**:
+  - Authentic dark-blue/silver Turbo Vision interface enabled by default (toggleable to the sleek dark grey Dark Mode via **Options → Dark mode** or `D` in `F12`).
   - Top dropdown menu bar (`File`, `Edit`, `Window`, `Options`, `Help`), desktop stipple, 256-color drop shadows, bottom open-file tab strip, and clickable function-key bar.
   - Overlapping, movable, resizable, zoomable (`F11`), tiled (`F9`), and cascaded editor windows.
   - Full SGR mouse support: click & drag to select text, drag title bars to move, drag edges or `└─`/`─┘` grips to resize, `[■]` close / `[↑]` zoom buttons, scroll wheel, clickable tabs and menus.
@@ -23,6 +23,8 @@ You can open, tile, cascade, move, resize, and edit multiple files simultaneousl
 - **Bundled Base Config + `~/.nanoy` Overrides + Live Color Dialog (`F12`)**:
   - Default token colors and extension mappings live in the bundled `src/base_config.json` embedded into the binary.
   - Customize colors globally or per file extension (including adding custom extensions) via **Options → Syntax colors... (`F12`)**, with a live syntax-highlighted code preview. Changes are saved to `~/.nanoy` and merged over the bundled defaults on startup.
+
+**About/build information:** The Help → About dialog shows the application version and build number. Build numbering starts at `1000` and increases by one for each subsequent GitHub change set.
 
 ## Installation
 
@@ -242,7 +244,7 @@ Default colors are bundled in `src/base_config.json`. Press `F12` (or **Options 
 - Use `↑`/`↓` to pick a token role (`Background`, `Normal Text`, `Keyword`, `Type`, `String`, `Comment`, `Number`, `Operator`, `Function`, `Preprocessor`) and `←`/`→` to cycle colors (`B` toggles `bold`).
 - Watch the live syntax-highlighted preview update immediately, then press `Enter` or click **Save** to write overrides to `~/.nanoy`.
 
-Example `~/.nanoy` override file:
+Example `~/.nanoy` override file (this explicitly enables Dark Mode):
 
 ```json
 {
