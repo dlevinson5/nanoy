@@ -82,8 +82,8 @@ func TestAboutShowsVersionAndBuild(t *testing.T) {
 	if strings.Contains(aboutText, "Up/Down scroll") {
 		t.Fatalf("About should not show scroll hint when nothing scrolls, got:\n%s", aboutText)
 	}
-	if !strings.Contains(aboutText, "Esc or any key closes") {
-		t.Fatalf("About should show close hint, got:\n%s", aboutText)
+	if strings.Contains(aboutText, "any key closes") {
+		t.Fatalf("About should not show a close hint, got:\n%s", aboutText)
 	}
 }
 
@@ -1335,5 +1335,102 @@ func TestButtonsNoHighlightAndDialogTabOrder(t *testing.T) {
 	}
 	if _, err := os.Stat(cfgPath); !os.IsNotExist(err) {
 		t.Fatalf("expected F12 Cancel via Tab not to write %s (err=%v)", cfgPath, err)
+	}
+}
+
+func TestButtonPressMovesOverShadow(t *testing.T) {
+	t.Setenv("NANOY_CONFIG", filepath.Join(t.TempDir(), ".nanoy"))
+	oo, od := out, pressDelay
+	out, pressDelay = &bytes.Buffer{}, 0
+	defer func() { out, pressDelay = oo, od }()
+
+	for _, dark := range []bool{false, true} {
+		resetTerm()
+		resetUI()
+		cfg = loadBaseConfig()
+		setDarkMode(cfg, dark)
+		cols, rows = 80, 24
+		ensure()
+		panel(2, 5, 8, 40, "T")
+		bw := drawbtn(4, 10, "OK", true)
+		if len(btnReg) != 1 {
+			t.Fatalf("dark=%v: expected 1 registered button, got %d", dark, len(btnReg))
+		}
+		if back[4*cols+12].r != 'O' || back[4*cols+10+bw].r != '▄' || back[5*cols+11].r != '▀' {
+			t.Fatalf("dark=%v: unexpected unpressed button rendering", dark)
+		}
+		fillSt := back[3*cols+10].s
+
+		pressBtnAt(4, 11)
+
+		if back[4*cols+13].r != 'O' || back[4*cols+14].r != 'K' {
+			t.Fatalf("dark=%v: label did not move right by one: %q %q", dark, back[4*cols+13].r, back[4*cols+14].r)
+		}
+		if back[4*cols+10].r != ' ' || back[4*cols+10].s != fillSt {
+			t.Fatalf("dark=%v: original left cell not restored to panel fill", dark)
+		}
+		if back[4*cols+10+bw].r == '▄' {
+			t.Fatalf("dark=%v: right shadow still visible after press", dark)
+		}
+		for i := 0; i < bw; i++ {
+			if back[5*cols+11+i].r != ' ' || back[5*cols+11+i].s != fillSt {
+				t.Fatalf("dark=%v: bottom shadow cell %d not cleared", dark, i)
+			}
+		}
+		if back[4*cols+10+bw].s != back[4*cols+11].s {
+			t.Fatalf("dark=%v: pressed face should extend over former shadow column", dark)
+		}
+	}
+
+	// A press from the keyboard hits the default button; a stale position is a no-op.
+	resetTerm()
+	resetUI()
+	cols, rows = 80, 24
+	ensure()
+	panel(2, 5, 8, 40, "T")
+	drawbtn(4, 10, "OK", false)
+	drawbtn(4, 20, "Cancel", true)
+	pressDefBtn()
+	if back[4*cols+23].r != 'C' || back[4*cols+12].r != 'O' {
+		t.Fatalf("pressDefBtn should move only the default button: %q %q", back[4*cols+23].r, back[4*cols+12].r)
+	}
+	pressBtnAt(10, 10)
+}
+
+func TestMouseClickShowsPressedButton(t *testing.T) {
+	t.Setenv("NANOY_CONFIG", filepath.Join(t.TempDir(), ".nanoy"))
+	od := pressDelay
+	pressDelay = 0
+	defer func() { pressDelay = od }()
+
+	// Quit confirmation on 80x24: panel at row 9, col 18; buttons on row 13 from col 24.
+	const btnRow, btnCol = 13, 24
+	sawIdle, sawPressed := false, false
+	oa := afterFlush
+	afterFlush = func() {
+		if !strings.Contains(scr(9), "Confirm") {
+			return
+		}
+		switch back[btnRow*cols+btnCol+2].r {
+		case 'Y':
+			sawIdle = true
+		case ' ':
+			if back[btnRow*cols+btnCol+3].r == 'Y' {
+				sawPressed = true
+			}
+		}
+	}
+	defer func() { afterFlush = oa }()
+
+	click := fmt.Sprintf("\x1b[<0;%d;%dM", btnCol+4, btnRow+1)
+	_, code := runNanoy(t, strings.Join([]string{"x", "\x11", click}, "\x00"))
+	if code != 0 {
+		t.Fatalf("exit code %d", code)
+	}
+	if !sawIdle {
+		t.Fatal("never saw the unpressed Yes button")
+	}
+	if !sawPressed {
+		t.Fatal("mouse click on Yes did not render the pressed button")
 	}
 }

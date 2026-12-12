@@ -120,6 +120,7 @@ Modal dialogs and dropdown menus overlay the rendered base screen (`draw()` is c
 5. **Dialog anatomy (`panel` + `drawbtn`)**:
    - Double border (`╔═╗║╚╝`), `[■]` close button at top-left `(r, c+2..c+4)`, centered `" "+title+" "` truncated to `w-10`, drop shadow `shadow(r, c, h, w, rows-1)`.
    - Pushbuttons (`drawbtn(r, c, lbl, def)`) render `"  " + lbl + "  "` uniformly with `btn`/`btnDef`, and draw `▄` at `(r, c+bw)` and `▀`×`bw` at `(r+1, c+1)` using `btnShadow`.
+   - **Pressed look**: `drawbtn` records each button in `btnReg` (reset by `panel`). On activation (click, Enter, Space, hotkey) dialogs call `pressBtnAt(r, c)` or `pressDefBtn()`, which redraw the button one cell right over its shadow (shadow cells restored to `panelFill`), flush, and hold for `pressDelay` (150 ms; clicks are reported on button-down, so the hold is what makes the pressed look visible) before the dialog acts.
 
 ---
 
@@ -290,7 +291,7 @@ Behavior:
   2. Handle `action` in `act(a)` and bind any F-key (`fkMap` / `bb`) or editor shortcut (`handleEditorKey`), checking for conflicts with `Alt-O`, `Alt-W`, `Alt-F`, `Alt-E`, `Alt-H`, `Alt-M`.
   3. Update `helpLines` in `ui.go` and `README.md` if user-facing.
 - **Adding a Modal Dialog**:
-  1. Render via `draw()`, `hideCurs()` (or `setCurs` for active input), `th := curTheme()`, `panel(...)`, and `drawbtn(...)`.
+  1. Render via `draw()`, `hideCurs()` (or `setCurs` for active input), `th := curTheme()`, `panel(...)`, and `drawbtn(...)`; call `pressBtnAt`/`pressDefBtn` before acting on a button activation.
   2. Use `th.panelFill`, `th.hdr`/`th.hdrActive`, `th.input`, `th.listItem`/`th.listSel`/`th.listSelBlur`—never hardcode colors.
   3. Clamp dimensions to `cols`/`rows`, handle `eof`, `esc`, `release`/`drag` ignore, and mouse close `[■]` + outside click.
 - **Adding a Theme Token**:

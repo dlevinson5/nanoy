@@ -11,7 +11,7 @@ import (
 )
 
 const ver = "1.0"
-const buildNumber = 1001
+const buildNumber = 1002
 
 var (
 	fa = [6]string{"╔", "═", "╗", "║", "╚", "╝"}
@@ -953,6 +953,7 @@ func domenu(start int) string {
 
 func panel(r, c, h, w int, ttl string) {
 	th := curTheme()
+	btnReg = btnReg[:0]
 	shadow(r, c, h, w, rows-1)
 	fillRect(r, c, h, w, style(th.panelFill))
 	hd := strings.Repeat("═", max(0, w-2))
@@ -970,6 +971,16 @@ func panel(r, c, h, w int, ttl string) {
 	putText(r, c+(w-runeLen(mt))/2, mt, pst)
 }
 
+type btnRec struct {
+	r, c, w int
+	lbl     string
+	def     bool
+}
+
+// btnReg records the buttons drawn since the last panel() so that a button
+// activation can animate the button being pressed.
+var btnReg []btnRec
+
 func drawbtn(r, c int, lbl string, def bool) int {
 	th := curTheme()
 	s := "  " + lbl + "  "
@@ -982,7 +993,44 @@ func drawbtn(r, c int, lbl string, def bool) int {
 	sh := style(th.btnShadow)
 	putText(r, c+bw, "▄", sh)
 	putText(r+1, c+1, strings.Repeat("▀", bw), sh)
+	btnReg = append(btnReg, btnRec{r, c, bw, lbl, def})
 	return bw
+}
+
+// pressBtn animates a button being pressed: the face slides one cell right
+// over its shadow, the shadow disappears, and the frame is held briefly.
+func pressBtn(b btnRec) {
+	th := curTheme()
+	fillRect(b.r, b.c, 2, b.w+1, style(th.panelFill))
+	st := style(th.btn)
+	if b.def {
+		st = style(th.btnDef)
+	}
+	putText(b.r, b.c+1, "  "+b.lbl+"  ", st)
+	flush()
+	time.Sleep(pressDelay)
+}
+
+var pressDelay = 150 * time.Millisecond
+
+// pressBtnAt presses the button drawn under screen cell (r, c), if any.
+func pressBtnAt(r, c int) {
+	for _, b := range btnReg {
+		if r == b.r && c >= b.c && c < b.c+b.w {
+			pressBtn(b)
+			return
+		}
+	}
+}
+
+// pressDefBtn presses the currently highlighted (default/focused) button.
+func pressDefBtn() {
+	for _, b := range btnReg {
+		if b.def {
+			pressBtn(b)
+			return
+		}
+	}
 }
 
 func ask(ttl, lbl, init string) (string, bool) {
@@ -1022,6 +1070,7 @@ func ask(ttl, lbl, init string) (string, bool) {
 		case k == "shift-tab":
 			focus = (focus + 2) % 3
 		case k == "enter":
+			pressDefBtn()
 			if focus == 2 {
 				return "", false
 			}
@@ -1033,8 +1082,10 @@ func ask(ttl, lbl, init string) (string, bool) {
 				focus = 0
 				p = min(runeLen(s), vo+(mouseC-(c+2)))
 			} else if mouseR == r+5 && mouseC >= okc && mouseC < okc+okw {
+				pressBtnAt(mouseR, mouseC)
 				return s, true
 			} else if mouseR == r+5 && mouseC >= cnc && mouseC < cnc+cnw {
+				pressBtnAt(mouseR, mouseC)
 				return "", false
 			} else if mouseR < r || mouseR >= r+8 || mouseC < c || mouseC >= c+w {
 				return "", false
@@ -1048,6 +1099,7 @@ func ask(ttl, lbl, init string) (string, bool) {
 				focus = 1
 			}
 		case focus >= 1 && k == " ":
+			pressDefBtn()
 			if focus == 2 {
 				return "", false
 			}
@@ -1209,6 +1261,7 @@ func findDialog(v *editorWin) {
 			} else if mouseR == btnY {
 				for i, bx := range boxes {
 					if mouseC >= bx.x0 && mouseC < bx.x1 {
+						pressBtnAt(mouseR, mouseC)
 						switch i {
 						case 0:
 							runSearch(true)
@@ -1220,6 +1273,7 @@ func findDialog(v *editorWin) {
 				}
 			}
 		case k == "enter":
+			pressDefBtn()
 			switch focus {
 			case 3:
 				runSearch(false)
@@ -1242,6 +1296,7 @@ func findDialog(v *editorWin) {
 				focus++
 			}
 		case focus >= 2 && k == " ":
+			pressDefBtn()
 			switch focus {
 			case 3:
 				runSearch(false)
@@ -1387,6 +1442,7 @@ func replaceDialog(v *editorWin) {
 			} else if mouseR == btnY {
 				for i, bx := range boxes {
 					if mouseC >= bx.x0 && mouseC < bx.x1 {
+						pressBtnAt(mouseR, mouseC)
 						focus = i + 3
 						switch i {
 						case 0:
@@ -1403,6 +1459,7 @@ func replaceDialog(v *editorWin) {
 				}
 			}
 		case k == "enter":
+			pressDefBtn()
 			switch focus {
 			case 4:
 				doReplace()
@@ -1428,6 +1485,7 @@ func replaceDialog(v *editorWin) {
 				focus++
 			}
 		case focus >= 3 && k == " ":
+			pressDefBtn()
 			switch focus {
 			case 4:
 				doReplace()
@@ -1465,8 +1523,10 @@ func ynCancel(q string) int {
 		}
 		switch k {
 		case "y", "Y":
+			pressBtnAt(r+4, bx)
 			return 1
 		case "n", "N":
+			pressBtnAt(r+4, bx+10)
 			return 0
 		case "esc", "eof", "ctrl-c":
 			return -1
@@ -1475,6 +1535,7 @@ func ynCancel(q string) int {
 		case "shift-tab", "left":
 			focus = (focus + 2) % 3
 		case "enter", " ":
+			pressDefBtn()
 			switch focus {
 			case 1:
 				return 0
@@ -1487,10 +1548,13 @@ func ynCancel(q string) int {
 			if mouseR == r && mouseC >= c+2 && mouseC <= c+4 {
 				return -1
 			} else if mouseR == r+4 && mouseC >= bx && mouseC < bx+yw {
+				pressBtnAt(mouseR, mouseC)
 				return 1
 			} else if mouseR == r+4 && mouseC >= bx+10 && mouseC < bx+10+nw {
+				pressBtnAt(mouseR, mouseC)
 				return 0
 			} else if mouseR == r+4 && mouseC >= bx+19 && mouseC < bx+19+cw {
+				pressBtnAt(mouseR, mouseC)
 				return -1
 			} else if mouseR < r || mouseR >= r+7 || mouseC < c || mouseC >= c+w {
 				return -1
@@ -1581,6 +1645,12 @@ func pick(ttl string, items []string, sel int) int {
 }
 
 func note(ttl string, lines []string) {
+	noteDialog(ttl, lines, true)
+}
+
+// noteDialog shows a scrollable text dialog; showHint controls the bottom
+// "Esc or any key closes" line (it is always shown when the text scrolls).
+func noteDialog(ttl string, lines []string, showHint bool) {
 	top := 0
 	n := len(lines)
 	for {
@@ -1593,18 +1663,25 @@ func note(ttl string, lines []string) {
 		}
 		w := min(cols-4, lw)
 		vh := min(n, max(3, rows-7))
-		r := (rows - vh - 3) / 2
+		hasHint := showHint || n > vh
+		ph := vh + 2
+		if hasHint {
+			ph = vh + 3
+		}
+		r := (rows - ph) / 2
 		c := (cols - w) / 2
-		panel(r, c, vh+3, w, ttl)
+		panel(r, c, ph, w, ttl)
 		bodySt := style(th.panelFill)
 		for i := 0; i < vh; i++ {
 			putText(r+1+i, c+1, runePad(lines[top+i], w-2), bodySt)
 		}
-		hint := "Esc or any key closes"
-		if n > vh {
-			hint = "Up/Down scroll, " + hint
+		if hasHint {
+			hint := "Esc or any key closes"
+			if n > vh {
+				hint = "Up/Down scroll, " + hint
+			}
+			putText(r+vh+1, c+2, runePad(hint, max(0, w-4)), style(th.panelHint))
 		}
-		putText(r+vh+1, c+2, runePad(hint, max(0, w-4)), style(th.panelHint))
 		flush()
 		k, ok := inkey(100)
 		if !ok || k == "release" || k == "drag" {
@@ -2215,10 +2292,12 @@ func openFileDialog() {
 					}
 				}
 			case 2:
+				pressDefBtn()
 				if openResolvedInput() {
 					return
 				}
 			case 3:
+				pressDefBtn()
 				if btnIdx == 1 {
 					return
 				}
@@ -2281,10 +2360,12 @@ func openFileDialog() {
 			}
 			if mouseR == btnY {
 				if mouseC >= openC && mouseC < openC+openW {
+					pressBtnAt(mouseR, mouseC)
 					if openResolvedInput() {
 						return
 					}
 				} else if mouseC >= cancC && mouseC < cancC+cancW {
+					pressBtnAt(mouseR, mouseC)
 					return
 				}
 				continue
@@ -2697,11 +2778,15 @@ func configDialog() {
 			fallthrough
 		case "enter":
 			if pane == 2 {
+				pressBtnAt(btnY, btnBoxes[btnIdx].x0)
 				if runButton(btnIdx, tgt) {
 					return
 				}
-			} else if runButton(0, tgt) {
-				return
+			} else {
+				pressBtnAt(btnY, btnBoxes[0].x0)
+				if runButton(0, tgt) {
+					return
+				}
 			}
 		case "click":
 			if mouseR == r && mouseC >= c+2 && mouseC <= c+4 {
@@ -2746,6 +2831,7 @@ func configDialog() {
 				for i, bb := range btnBoxes {
 					if mouseC >= bb.x0 && mouseC < bb.x1 {
 						btnIdx = i
+						pressBtnAt(mouseR, mouseC)
 						if runButton(i, tgt) {
 							return
 						}
@@ -3152,13 +3238,13 @@ func act(a string) {
 	case "help":
 		note("Help", helpLines)
 	case "about":
-		note("About", []string{
+		noteDialog("About", []string{
 			fmt.Sprintf("  nanoy %s (build %d), by David Levinson", ver, buildNumber),
 			"  A multi-window text editor with Borland C / Turbo Vision UI.",
 			"",
 			"  Syntax highlighting: Python, Bash, C/C++, Go, Rust, TypeScript, JS.",
 			"  User config overrides: " + configPath(),
-		})
+		}, false)
 	case "menu":
 		if m := domenu(0); m != "" {
 			act(m)
