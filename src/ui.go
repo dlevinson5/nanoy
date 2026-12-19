@@ -10,8 +10,8 @@ import (
 	"time"
 )
 
-const ver = "1.1"
-const buildNumber = 1003
+const ver = "1.2"
+const buildNumber = 1004
 
 var (
 	fa = [6]string{"╔", "═", "╗", "║", "╚", "╝"}
@@ -109,6 +109,7 @@ var helpLines = []string{
 	"    Ctrl-N   Find next (or Alt-W)      S-F8     Find previous (or Alt-P)",
 	"    Ctrl-H   Replace...                Ctrl-G   Go To line...",
 	"    Shift+Arrows / Home / End / PgUp / PgDn   Extend text selection",
+	"    Ctrl-Space / Alt-A   Toggle selection mark (for macOS Terminal)",
 	"    Ctrl+Left / Ctrl+Right / Ctrl+Home / Ctrl+End   Word / doc move",
 	"",
 	"  FILE & NAVIGATION SHORTCUTS",
@@ -3037,6 +3038,7 @@ func mouse(k string) {
 		v.row = min(len(v.lines)-1, max(0, v.top+(r-v.r-1)))
 		v.col = min(runeLen(v.lines[v.row]), max(0, v.lft+(c-v.c-1-gw)))
 		v.selActive = true
+		v.markMode = false
 		v.selR = v.row
 		v.selC = v.col
 		DRG = &dragState{v: v, mode: "sel"}
@@ -3118,6 +3120,10 @@ func act(a string) {
 	case "selectall":
 		if v != nil {
 			selectAll(v)
+		}
+	case "mark":
+		if v != nil {
+			toggleMark(v)
 		}
 	case "timedate":
 		if v != nil {
@@ -3252,12 +3258,95 @@ func act(a string) {
 	}
 }
 
+func handleNavKey(v *editorWin, k string) bool {
+	extend := v.markMode
+	base := k
+	if strings.HasPrefix(base, "shift-") {
+		extend = true
+		base = strings.TrimPrefix(base, "shift-")
+	} else if strings.HasPrefix(base, "ctrl-shift-") {
+		extend = true
+		base = "ctrl-" + strings.TrimPrefix(base, "ctrl-shift-")
+	}
+	switch base {
+	case "up", "down", "pgup", "pgdn", "left", "right", "ctrl-left", "ctrl-right", "alt-left", "alt-right", "home", "end", "ctrl-home", "ctrl-end":
+	default:
+		return false
+	}
+	if !extend && (base == "left" || base == "right") {
+		if s, e, ok := selectionBounds(v); ok {
+			if base == "left" {
+				v.row, v.col = s.row, s.col
+			} else {
+				v.row, v.col = e.row, e.col
+			}
+			clearSelection(v)
+			ensureVisible(v)
+			return true
+		}
+	}
+	if extend {
+		setSelectionAnchor(v)
+	} else {
+		clearSelection(v)
+	}
+	vh, _ := innerDims(v)
+	switch base {
+	case "up":
+		if v.row > 0 {
+			v.row--
+		}
+	case "down":
+		if v.row < len(v.lines)-1 {
+			v.row++
+		}
+	case "pgup":
+		v.row = max(0, v.row-max(1, vh-1))
+	case "pgdn":
+		v.row = min(len(v.lines)-1, v.row+max(1, vh-1))
+	case "left":
+		if v.col > 0 {
+			v.col--
+		} else if v.row > 0 {
+			v.row--
+			v.col = runeLen(v.lines[v.row])
+		}
+	case "right":
+		if v.col < runeLen(v.lines[v.row]) {
+			v.col++
+		} else if v.row < len(v.lines)-1 {
+			v.row++
+			v.col = 0
+		}
+	case "ctrl-left", "alt-left":
+		moveWordLeft(v)
+	case "ctrl-right", "alt-right":
+		moveWordRight(v)
+	case "home":
+		v.col = 0
+	case "end":
+		v.col = runeLen(v.lines[v.row])
+	case "ctrl-home":
+		v.row, v.col = 0, 0
+	default: // "ctrl-end"
+		v.row = len(v.lines) - 1
+		v.col = runeLen(v.lines[v.row])
+	}
+	ensureVisible(v)
+	if extend && !v.markMode {
+		normalizeSelection(v)
+	}
+	return true
+}
+
 func handleEditorKey(k string) {
 	v := activeWin()
 	if v == nil {
 		return
 	}
-	vh, _ := innerDims(v)
+	if handleNavKey(v, k) {
+		return
+	}
 	switch k {
 	case "ctrl-w":
 		act("close")
@@ -3279,6 +3368,8 @@ func handleEditorKey(k string) {
 		act("paste")
 	case "ctrl-a":
 		act("selectall")
+	case "ctrl-space", "alt-a":
+		act("mark")
 	case "ctrl-f":
 		act("search")
 	case "ctrl-h":
@@ -3311,157 +3402,11 @@ func handleEditorKey(k string) {
 		if m := domenu(4); m != "" {
 			act(m)
 		}
-	case "up":
-		clearSelection(v)
-		if v.row > 0 {
-			v.row--
-			ensureVisible(v)
-		}
-	case "shift-up":
-		setSelectionAnchor(v)
-		if v.row > 0 {
-			v.row--
-			ensureVisible(v)
-		}
-		normalizeSelection(v)
-	case "down":
-		clearSelection(v)
-		if v.row < len(v.lines)-1 {
-			v.row++
-			ensureVisible(v)
-		}
-	case "shift-down":
-		setSelectionAnchor(v)
-		if v.row < len(v.lines)-1 {
-			v.row++
-			ensureVisible(v)
-		}
-		normalizeSelection(v)
-	case "pgup":
-		clearSelection(v)
-		v.row = max(0, v.row-max(1, vh-1))
-		ensureVisible(v)
-	case "shift-pgup":
-		setSelectionAnchor(v)
-		v.row = max(0, v.row-max(1, vh-1))
-		ensureVisible(v)
-		normalizeSelection(v)
-	case "pgdn":
-		clearSelection(v)
-		v.row = min(len(v.lines)-1, v.row+max(1, vh-1))
-		ensureVisible(v)
-	case "shift-pgdn":
-		setSelectionAnchor(v)
-		v.row = min(len(v.lines)-1, v.row+max(1, vh-1))
-		ensureVisible(v)
-		normalizeSelection(v)
-	case "left":
-		if s, _, ok := selectionBounds(v); ok {
-			v.row, v.col = s.row, s.col
-			clearSelection(v)
-			ensureVisible(v)
-			return
-		}
-		clearSelection(v)
-		if v.col > 0 {
-			v.col--
-		} else if v.row > 0 {
-			v.row--
-			v.col = runeLen(v.lines[v.row])
-		}
-		ensureVisible(v)
-	case "shift-left":
-		setSelectionAnchor(v)
-		if v.col > 0 {
-			v.col--
-		} else if v.row > 0 {
-			v.row--
-			v.col = runeLen(v.lines[v.row])
-		}
-		ensureVisible(v)
-		normalizeSelection(v)
-	case "right":
-		if _, e, ok := selectionBounds(v); ok {
-			v.row, v.col = e.row, e.col
-			clearSelection(v)
-			ensureVisible(v)
-			return
-		}
-		clearSelection(v)
-		if v.col < runeLen(v.lines[v.row]) {
-			v.col++
-		} else if v.row < len(v.lines)-1 {
-			v.row++
-			v.col = 0
-		}
-		ensureVisible(v)
-	case "shift-right":
-		setSelectionAnchor(v)
-		if v.col < runeLen(v.lines[v.row]) {
-			v.col++
-		} else if v.row < len(v.lines)-1 {
-			v.row++
-			v.col = 0
-		}
-		ensureVisible(v)
-		normalizeSelection(v)
-	case "ctrl-left":
-		clearSelection(v)
-		moveWordLeft(v)
-	case "ctrl-shift-left":
-		setSelectionAnchor(v)
-		moveWordLeft(v)
-		normalizeSelection(v)
-	case "ctrl-right":
-		clearSelection(v)
-		moveWordRight(v)
-	case "ctrl-shift-right":
-		setSelectionAnchor(v)
-		moveWordRight(v)
-		normalizeSelection(v)
-	case "home":
-		clearSelection(v)
-		v.col = 0
-		ensureVisible(v)
-	case "shift-home":
-		setSelectionAnchor(v)
-		v.col = 0
-		ensureVisible(v)
-		normalizeSelection(v)
-	case "end":
-		clearSelection(v)
-		v.col = runeLen(v.lines[v.row])
-		ensureVisible(v)
-	case "shift-end":
-		setSelectionAnchor(v)
-		v.col = runeLen(v.lines[v.row])
-		ensureVisible(v)
-		normalizeSelection(v)
-	case "ctrl-home":
-		clearSelection(v)
-		v.row, v.col = 0, 0
-		ensureVisible(v)
-	case "ctrl-shift-home":
-		setSelectionAnchor(v)
-		v.row, v.col = 0, 0
-		ensureVisible(v)
-		normalizeSelection(v)
-	case "ctrl-end":
-		clearSelection(v)
-		v.row = len(v.lines) - 1
-		v.col = runeLen(v.lines[v.row])
-		ensureVisible(v)
-	case "ctrl-shift-end":
-		setSelectionAnchor(v)
-		v.row = len(v.lines) - 1
-		v.col = runeLen(v.lines[v.row])
-		ensureVisible(v)
-		normalizeSelection(v)
-	case "enter":
+	case "enter", "shift-enter":
 		splitLine(v)
-	case "bs":
+	case "bs", "shift-bs":
 		backspace(v)
-	case "del":
+	case "del", "shift-del":
 		act("delete")
 	case "tab":
 		insertTab(v)

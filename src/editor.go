@@ -23,6 +23,7 @@ type undoSnap struct {
 	selActive bool
 	selR      int
 	selC      int
+	markMode  bool
 }
 
 type editorWin struct {
@@ -40,6 +41,7 @@ type editorWin struct {
 	selActive bool
 	selR      int
 	selC      int
+	markMode  bool
 
 	hlValid int
 	hlOut   []hlState
@@ -224,6 +226,7 @@ func restoreSnap(v *editorWin, snap undoSnap) {
 	v.selActive = snap.selActive
 	v.selR = snap.selR
 	v.selC = snap.selC
+	v.markMode = false
 	v.hlValid = 0
 	ensureVisible(v)
 }
@@ -292,7 +295,24 @@ func hasSelection(v *editorWin) bool {
 func clearSelection(v *editorWin) {
 	if v != nil {
 		v.selActive = false
+		v.markMode = false
 	}
+}
+
+func toggleMark(v *editorWin) {
+	if v == nil {
+		return
+	}
+	if v.markMode {
+		clearSelection(v)
+		say("Mark Unset")
+		return
+	}
+	v.markMode = true
+	v.selActive = true
+	v.selR = v.row
+	v.selC = v.col
+	say("Mark Set")
 }
 
 func setSelectionAnchor(v *editorWin) {
@@ -355,6 +375,7 @@ func deleteSelectionNoUndo(v *editorWin) bool {
 	v.row = s.row
 	v.col = s.col
 	v.selActive = false
+	v.markMode = false
 	v.dirty = true
 	invalidateHL(v, s.row)
 	ensureVisible(v)
@@ -386,6 +407,7 @@ func insertStringAtCursorNoUndo(v *editorWin, txt string) {
 		v.col = runeLen(parts[len(parts)-1])
 	}
 	v.selActive = false
+	v.markMode = false
 	v.dirty = true
 	invalidateHL(v, startRow)
 	ensureVisible(v)
@@ -499,6 +521,7 @@ func copySelection(v *editorWin) {
 	}
 	CB = selectedText(v)
 	cbHasData = true
+	v.markMode = false
 	say("Copied selection")
 }
 
@@ -524,6 +547,7 @@ func selectAll(v *editorWin) {
 		return
 	}
 	v.selActive = true
+	v.markMode = false
 	v.selR, v.selC = 0, 0
 	v.row = lastR
 	v.col = lastC
@@ -649,6 +673,7 @@ func findNextInWin(v *editorWin, query string, exact bool) bool {
 			}
 			if runeMatchAt(rs, c, needle, exact) {
 				v.selActive = true
+				v.markMode = false
 				v.selR, v.selC = m, c
 				v.row, v.col = m, c+len(needle)
 				ensureVisible(v)
@@ -682,6 +707,7 @@ func findPrevInWin(v *editorWin, query string, exact bool) bool {
 		for c := maxC; c >= minC; c-- {
 			if runeMatchAt(rs, c, needle, exact) {
 				v.selActive = true
+				v.markMode = false
 				v.selR, v.selC = m, c
 				v.row, v.col = m, c+len(needle)
 				ensureVisible(v)
@@ -742,6 +768,7 @@ func replaceAllInWin(v *editorWin, query, repl string, exact bool) int {
 	pushUndo(v)
 	v.lines = newLines
 	v.selActive = false
+	v.markMode = false
 	v.row = lastRow
 	v.col = lastCol
 	v.dirty = true
@@ -758,6 +785,7 @@ func gotoLine(v *editorWin, line1 int) {
 		line1 = len(v.lines)
 	}
 	v.selActive = false
+	v.markMode = false
 	v.row = line1 - 1
 	v.col = 0
 	ensureVisible(v)

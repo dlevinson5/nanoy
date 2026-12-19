@@ -130,7 +130,7 @@ Modal dialogs and dropdown menus overlay the rendered base screen (`draw()` is c
 
 - Control bytes `1..26` map to `ctrl-a`..`ctrl-z`, except: `13`/`10` -> `"enter"`, `9` -> `"tab"`, `127` -> `"bs"`, `0` -> `"ctrl-space"`, `27` -> `"esc"` (when alone). Byte `8` (`0x08`) maps to `"ctrl-h"`.
 - `ESC <rune>` (non-`[`, non-`O`) -> `"alt-<rune>"` (ASCII `A`–`Z` normalized to lowercase, with `alt-enter`, `alt-tab`, `alt-bs`, `alt-esc` special cases). In the main editor loop (`runEventLoop`), a standalone `Esc` sets a one-shot Meta prefix so `Esc` followed by `<key>` in a separate read also dispatches `"alt-<lower-rune>"` (pressing `Esc` again cancels).
-- CSI / SS3 sequences map arrows (`up`, `down`, `left`, `right`), `home`, `end`, `pgup`, `pgdn`, `ins`, `del`, `shift-tab` (`Z`), `f1`..`f12` (both `OP`–`OS`/`[11~`–`[14~` and `[15~`–`[24~`), with CSI modifier codes `2`=`shift-`, `3`=`alt-`, `4`=`shift-alt-`, `5`=`ctrl-`, `6`=`ctrl-shift-`.
+- CSI / SS3 sequences map arrows (`up`, `down`, `left`, `right`), `home`, `end`, `pgup`, `pgdn`, `ins`, `del`, `shift-tab` (`Z`), `f1`..`f12` (both `OP`–`OS`/`[11~`–`[14~` and `[15~`–`[24~`), with CSI/SS3 modifier codes (including Kitty/CSI-u `:event` sub-parameters, Lock bits, `modifyOtherKeys`, CSI `u`, and `rxvt` shifted/ctrl variants). On local macOS TTY sessions (`shift_darwin.go` / `shift_darwin.s`), `want()` also checks `CGEventSourceFlagsState` via a zero-cgo dynamic trampoline so terminals like Apple Terminal.app that strip `Shift`/`Ctrl` from navigation keys still emit `shift-...` / `ctrl-shift-...`.
 - SGR mouse `<bt;x;yM|m` converts 1-based `(x, y)` to 0-based `mouseR = y-1`, `mouseC = x-1` and emits `"click"`, `"rclick"`, `"drag"`, `"release"`, `"wheelup"`, `"wheeldown"`.
 
 ### 4.2 Global & Editor Keybindings
@@ -146,7 +146,7 @@ Modal dialogs and dropdown menus overlay the rendered base screen (`draw()` is c
 - **File/App**: `Ctrl-S` (`save`), `Ctrl-O` (`writeout`), `Ctrl-W` (`close`), `Ctrl-Q` (`quit`).
 - **Edit (Windows Notepad style)**: `Ctrl-Z` (`undo`), `Ctrl-Y` / `Ctrl-Shift-Z` (`redo`), `Ctrl-X` (`cut`), `Ctrl-C` (`copy`), `Ctrl-V` (`paste`), `Del` (`delete`), `Ctrl-F` (`search`), `Ctrl-N` / `Alt-W` (`findnext`), `Shift-F8` / `Alt-P` (`findprev`), `Ctrl-H` (`replace`), `Ctrl-G` / `Alt-G` (`goto`), `Ctrl-A` (`selectall`), `Alt-C` (`pos`).
 - **View/Menus**: `Ctrl-L` (`redraw`), `Alt-M` (`move` / resize mode), `Alt-F` (File menu), `Alt-E` (Edit menu), `Alt-O` (Options menu), `Alt-H` (Help menu).
-- **Navigation, Selection & Editing**: Arrows (left/right wrap across line ends or collapse selection), `Home`, `End`, `PgUp`, `PgDn`, `Ctrl-Left`/`Ctrl-Right` (word), `Ctrl-Home`/`Ctrl-End` (document), `Shift+...` variants (extend selection), `Enter` (`splitLine`, replaces selection), `Backspace` (`backspace`, deletes selection), `Del` (`deleteChar`, deletes selection), `Tab` (`insertTab`, replaces selection), single printable rune (`insertTextAtCursor`, replaces selection).
+- **Navigation, Selection & Editing**: Arrows (left/right wrap across line ends or collapse selection), `Home`, `End`, `PgUp`, `PgDn`, `Ctrl-Left`/`Ctrl-Right` (word), `Ctrl-Home`/`Ctrl-End` (document), `Shift+...` variants (extend selection), `Ctrl-Space`/`Alt-A` (`mark`, toggle selection mark mode for navigation keys), `Enter`/`Shift-Enter` (`splitLine`, replaces selection), `Backspace`/`Shift-BS` (`backspace`, deletes selection), `Del`/`Shift-Del` (`deleteChar`, deletes selection), `Tab` (`insertTab`, replaces selection), single printable rune (`insertTextAtCursor`, replaces selection).
 
 ### 4.3 Main Screen Mouse Model (`mouse`)
 
@@ -275,7 +275,7 @@ Behavior:
 
 - **CLI**:
   - `-h`, `--help`: Prints usage & exits 0.
-  - `-v`, `--version`: Prints `nanoy 1.1 (go)` & exits 0.
+  - `-v`, `--version`: Prints `nanoy 1.2 (go)` & exits 0.
   - `--config <path>`: Sets `NANOY_CONFIG` for the session (exits 1 if missing argument).
   - Positional file args: Opening 0 files starts with `untitled.txt`; opening >1 files auto-tiles (`tile(0)`) and focuses `W[0]`.
 - **Testing Harness (`nanoy_test.go`)**:

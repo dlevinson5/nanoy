@@ -214,6 +214,7 @@ nanoy -h                    # print CLI usage
   - `Ctrl-G` / `Alt-G`: Go To line number
   - **Edit → Time/Date**: Insert current time/date at cursor
   - `Shift` + `↑`/`↓`/`←`/`→`/`Home`/`End`/`PgUp`/`PgDn`: Extend text selection
+  - `Ctrl-Space` / `Alt-A` (`Esc` then `a`): Toggle selection mark so `↑`/`↓`/`←`/`→`/`Home`/`End`/`PgUp`/`PgDn` extend selection even in terminals that omit `Shift` modifiers (such as default macOS Terminal.app)
   - `Ctrl` + `←`/`→`/`Home`/`End` (and `Ctrl-Shift` + `←`/`→`/`Home`/`End`): Move / select by word or document start/end
 - **File & Navigation keys**:
   - `Ctrl-S`: Save (`F7`: Quick Save)
@@ -234,6 +235,8 @@ nanoy -h                    # print CLI usage
   - `F11`: Zoom / restore active window
   - `F12`: Open Syntax Colors Configuration Dialog (`~/.nanoy`)
   - `Alt-M`: Move / resize active window with arrow keys (on macOS/non-Windows terminals without `Option=Meta`, press `Esc` followed by `<key>` for any `Alt-<key>` shortcut)
+
+> **macOS Terminal.app note (`Shift` + `↑`/`↓`/`Home`/`End`/`PgUp`/`PgDn`):** By default, Terminal.app only sends Shift modifiers in escape sequences for `Shift+←` and `Shift+→` and omits Shift on `Shift+↑`/`↓`/`Home`/`End`/`PgUp`/`PgDn`. On local macOS sessions, `nanoy` automatically reads the live `Shift` / `Control` modifier state via CoreGraphics so holding `Shift` works out of the box without changing Terminal.app settings. Over SSH from Terminal.app to a remote Linux host, you can either use `Ctrl-Space` (`Alt-A`) to toggle selection mark mode or map those keys in **Terminal → Settings → Profiles → Keyboard** (`Send Text`) to `\033[1;2A`, `\033[1;2B`, `\033[1;2H`, `\033[1;2F`, `\033[5;2~`, and `\033[6;2~`.
 
 ### Syntax Color Configuration (`~/.nanoy`)
 
