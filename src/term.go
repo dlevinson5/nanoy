@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -44,8 +45,16 @@ var (
 	styleID     = map[string]uint32{"": 0}
 	shadeCache  = map[uint64]uint32{}
 	afterFlush  func()
+	hostModFn   = defaultHostModifiers
 	sigOnce     sync.Once
 )
+
+func defaultHostModifiers() (shift, ctrl bool) {
+	if in != io.Reader(os.Stdin) {
+		return false, false
+	}
+	return hostKeyModifiers()
+}
 
 func resetTerm() {
 	back, front, rawOn, savedTTY, cols, rows = nil, nil, false, "", 80, 24
@@ -477,7 +486,69 @@ func decode(b []byte) (ks []string) {
 var (
 	csiBase  = map[byte]string{'A': "up", 'B': "down", 'C': "right", 'D': "left", 'H': "home", 'F': "end", 'Z': "shift-tab", 'P': "f1", 'Q': "f2", 'R': "f3", 'S': "f4"}
 	csiTilde = map[string]string{"1": "home", "2": "ins", "7": "home", "8": "end", "11": "f1", "12": "f2", "13": "f3", "14": "f4", "3": "del", "4": "end", "5": "pgup", "6": "pgdn", "15": "f5", "17": "f6", "18": "f7", "19": "f8", "20": "f9", "21": "f10", "23": "f11", "24": "f12"}
+	rxvtNav  = map[byte]string{'a': "up", 'b': "down", 'c': "right", 'd': "left"}
 )
+
+// parseCSIMod decodes a CSI/CSI-u modifier field (including optional ":event"
+// sub-parameter and Lock bits) into a nanoy key prefix and release flag.
+func parseCSIMod(s string) (mod string, release bool) {
+	parts := strings.Split(s, ":")
+	if len(parts) > 1 && parts[1] == "3" {
+		return "", true
+	}
+	v, err := strconv.Atoi(parts[0])
+	if err != nil || v <= 1 {
+		return "", false
+	}
+	bits := v - 1
+	if bits&4 != 0 {
+		mod += "ctrl-"
+	}
+	if bits&1 != 0 {
+		mod += "shift-"
+	}
+	if bits&2 != 0 {
+		mod += "alt-"
+	}
+	return mod, false
+}
+
+// decodeModifiedCode converts a CSI-u / modifyOtherKeys codepoint and modifier
+// prefix into a nanoy key name.
+func decodeModifiedCode(mod string, code int) string {
+	switch code {
+	case 13:
+		return mod + "enter"
+	case 9:
+		return mod + "tab"
+	case 8, 127:
+		return mod + "bs"
+	case 27:
+		return mod + "esc"
+	case 32:
+		if mod == "" || mod == "shift-" {
+			return " "
+		}
+		return mod + "space"
+	}
+	if code < 32 || code > 0x10FFFF {
+		return ""
+	}
+	r := rune(code)
+	if mod == "" {
+		return string(r)
+	}
+	if mod == "shift-" {
+		if r >= 'a' && r <= 'z' {
+			r = r - 'a' + 'A'
+		}
+		return string(r)
+	}
+	if r >= 'A' && r <= 'Z' {
+		r = r - 'A' + 'a'
+	}
+	return mod + string(r)
+}
 
 func escKey(b []byte) (string, int) {
 	if len(b) == 1 {
@@ -533,13 +604,57 @@ func escKey(b []byte) (string, int) {
 		return fmt.Sprintf("\x00%s;%d;%d", name, y-1, x-1), n
 	}
 	ps := strings.Split(par, ";")
-	mod := ""
+	p0, _, _ := strings.Cut(ps[0], ":")
+	if fin == 'u' {
+		mod, rel := "", false
+		if len(ps) > 1 {
+			mod, rel = parseCSIMod(ps[1])
+		}
+		if rel {
+			return "", n
+		}
+		code, err := strconv.Atoi(p0)
+		if err != nil {
+			return "", n
+		}
+		return decodeModifiedCode(mod, code), n
+	}
+	if fin == '~' && p0 == "27" && len(ps) >= 3 {
+		mod, rel := parseCSIMod(ps[1])
+		if rel {
+			return "", n
+		}
+		cStr, _, _ := strings.Cut(ps[2], ":")
+		code, err := strconv.Atoi(cStr)
+		if err != nil {
+			return "", n
+		}
+		return decodeModifiedCode(mod, code), n
+	}
+	if nm, ok := rxvtNav[fin]; ok && par == "" {
+		if b[1] == '[' {
+			return "shift-" + nm, n
+		}
+		return "ctrl-" + nm, n
+	}
+	if rxMod, ok := map[byte]string{'$': "shift-", '^': "ctrl-", '@': "ctrl-shift-"}[fin]; ok {
+		if name := csiTilde[p0]; name != "" {
+			return rxMod + name, n
+		}
+		return "", n
+	}
+	mod, rel := "", false
 	if len(ps) > 1 {
-		mod = map[string]string{"2": "shift-", "3": "alt-", "4": "shift-alt-", "5": "ctrl-", "6": "ctrl-shift-"}[ps[1]]
+		mod, rel = parseCSIMod(ps[1])
+	} else if fin != '~' && ps[0] != "" && csiBase[fin] != "" {
+		mod, rel = parseCSIMod(ps[0])
+	}
+	if rel {
+		return "", n
 	}
 	name := csiBase[fin]
 	if fin == '~' {
-		name = csiTilde[ps[0]]
+		name = csiTilde[p0]
 	}
 	if name == "" {
 		return "", n
@@ -547,15 +662,62 @@ func escKey(b []byte) (string, int) {
 	return mod + name, n
 }
 
+func canPromoteHostMod(k string) bool {
+	switch k {
+	case "up", "down", "pgup", "pgdn", "del", "tab",
+		"left", "right", "home", "end",
+		"alt-left", "alt-right",
+		"ctrl-left", "ctrl-right", "ctrl-home", "ctrl-end",
+		"shift-left", "shift-right", "shift-home", "shift-end":
+		return true
+	}
+	return false
+}
+
+func applyHostModifiers(ks []string) []string {
+	if hostModFn == nil || !slices.ContainsFunc(ks, canPromoteHostMod) {
+		return ks
+	}
+	shift, ctrl := hostModFn()
+	if !shift && !ctrl {
+		return ks
+	}
+	for i, k := range ks {
+		switch k {
+		case "up", "down", "pgup", "pgdn", "del", "tab", "alt-left", "alt-right":
+			if shift {
+				ks[i] = "shift-" + k
+			}
+		case "left", "right", "home", "end":
+			if shift && ctrl {
+				ks[i] = "ctrl-shift-" + k
+			} else if shift {
+				ks[i] = "shift-" + k
+			} else if ctrl {
+				ks[i] = "ctrl-" + k
+			}
+		case "ctrl-left", "ctrl-right", "ctrl-home", "ctrl-end":
+			if shift {
+				ks[i] = "ctrl-shift-" + strings.TrimPrefix(k, "ctrl-")
+			}
+		case "shift-left", "shift-right", "shift-home", "shift-end":
+			if ctrl {
+				ks[i] = "ctrl-" + k
+			}
+		}
+	}
+	return ks
+}
+
 func want() {
 	if len(keys) == 0 && !eof.Load() && inflight.CompareAndSwap(false, true) {
 		go func() {
 			buf := make([]byte, 256)
 			n, err := in.Read(buf)
-			ks := decode(buf[:n])
+			ks := applyHostModifiers(decode(buf[:n]))
 			for len(ks) == 0 && err == nil {
 				n, err = in.Read(buf)
-				ks = decode(buf[:n])
+				ks = applyHostModifiers(decode(buf[:n]))
 			}
 			for _, k := range ks {
 				keys <- k

@@ -409,7 +409,7 @@ func TestEditorOperations(t *testing.T) {
 
 func TestNanoyCLIFlagsAndEndToEnd(t *testing.T) {
 	outStr, code := runNanoy(t, "", "-v")
-	if code != 0 || !strings.Contains(outStr, "nanoy 1.1") {
+	if code != 0 || !strings.Contains(outStr, "nanoy 1.2") {
 		t.Fatalf("-v got %q code %d", outStr, code)
 	}
 	outStr, code = runNanoy(t, "", "-h")
@@ -1433,4 +1433,204 @@ func TestMouseClickShowsPressedButton(t *testing.T) {
 	if !sawPressed {
 		t.Fatal("mouse click on Yes did not render the pressed button")
 	}
+}
+
+func TestDecodeShiftKeyVariants(t *testing.T) {
+	cases := []struct {
+		raw  []byte
+		want []string
+	}{
+		{[]byte("\x1b[1;2:1B"), []string{"shift-down"}},
+		{[]byte("\x1b[1;2:2F"), []string{"shift-end"}},
+		{[]byte("\x1b[1;2:3H"), nil},
+		{[]byte("\x1b[1;66H"), []string{"shift-home"}},
+		{[]byte("\x1b[1;130F"), []string{"shift-end"}},
+		{[]byte("\x1b[5;66~"), []string{"shift-pgup"}},
+		{[]byte("\x1bO2B"), []string{"shift-down"}},
+		{[]byte("\x1bO2H"), []string{"shift-home"}},
+		{[]byte("\x1bO2F"), []string{"shift-end"}},
+		{[]byte("\x1b[2B"), []string{"shift-down"}},
+		{[]byte("\x1b[2H"), []string{"shift-home"}},
+		{[]byte("\x1b[2F"), []string{"shift-end"}},
+		{[]byte("\x1b[a\x1b[b\x1b[c\x1b[d"), []string{"shift-up", "shift-down", "shift-right", "shift-left"}},
+		{[]byte("\x1b[7$\x1b[8$\x1b[5$\x1b[6$\x1b[3$"), []string{"shift-home", "shift-end", "shift-pgup", "shift-pgdn", "shift-del"}},
+		{[]byte("\x1b[27;2;13~\x1b[13;2u\x1b[127;2u"), []string{"shift-enter", "shift-enter", "shift-bs"}},
+		{[]byte{0}, []string{"ctrl-space"}},
+	}
+	for _, tc := range cases {
+		got := decode(tc.raw)
+		if len(got) != len(tc.want) {
+			t.Fatalf("decode(%q) = %q, want %q", tc.raw, got, tc.want)
+		}
+		for i := range tc.want {
+			if got[i] != tc.want[i] {
+				t.Fatalf("decode(%q)[%d] = %q, want %q", tc.raw, i, got[i], tc.want[i])
+			}
+		}
+	}
+}
+
+func TestMarkSelectionModeUnitAndEndToEnd(t *testing.T) {
+	t.Setenv("NANOY_CONFIG", filepath.Join(t.TempDir(), ".nanoy"))
+	resetTerm()
+	resetUI()
+	cfg = loadBaseConfig()
+
+	v := openWin("")
+	v.lines = []string{"alpha beta", "gamma delta", "omega"}
+	v.row, v.col = 0, 0
+
+	// Toggle mark on with Ctrl-Space, select to end with unshifted End, then down with unshifted Down
+	handleEditorKey("ctrl-space")
+	if MSG != "Mark Set" {
+		t.Fatalf("expected 'Mark Set', got %q", MSG)
+	}
+	handleEditorKey("end")
+	if got := selectedText(v); got != "alpha beta" {
+		t.Fatalf("after mark+End selectedText = %q, want %q", got, "alpha beta")
+	}
+	handleEditorKey("down")
+	if got := selectedText(v); got != "alpha beta\ngamma delt" {
+		t.Fatalf("after mark+End+Down selectedText = %q, want %q", got, "alpha beta\ngamma delt")
+	}
+	// Toggle mark off with Ctrl-Space clears selection
+	handleEditorKey("ctrl-space")
+	if MSG != "Mark Unset" || hasSelection(v) {
+		t.Fatalf("expected Mark Unset and cleared selection, got MSG=%q hasSel=%v", MSG, hasSelection(v))
+	}
+
+	// End-to-end with Esc+'a' (macOS Meta fallback), unshifted End/Down/Home, Copy/Paste, and Shift+Del
+	f := filepath.Join(t.TempDir(), "mark.txt")
+	if err := os.WriteFile(f, []byte("first line\nsecond line\nthird line\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	seq := strings.Join([]string{
+		"\x1b", "a", "\x1b[F", "\x03", // Esc+a (mark on), End, Ctrl-C (copies "first line", ends mark mode)
+		"\x1b[B", "\x1b[H", "\x16", // Down, Home, Ctrl-V (pastes "first line" at start of line 2)
+		"\x1ba", "\x1b[B", "\x1b[F", "\x1b[3;2~", // Alt-A (mark on), Down, End, Shift+Del
+		"\x13", "\x11", // Ctrl-S, Ctrl-Q
+	}, "\x00")
+	_, code := runNanoy(t, seq, f)
+	if code != 0 {
+		t.Fatalf("mark mode e2e exit code %d", code)
+	}
+	gotBytes, err := os.ReadFile(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "first line\nfirst line\n"
+	if string(gotBytes) != want {
+		t.Fatalf("unexpected file content after mark selection & Shift+Del: %q, want %q", string(gotBytes), want)
+	}
+}
+
+func TestShiftEndHomeDownSelectionHighlight(t *testing.T) {
+	t.Setenv("NANOY_CONFIG", filepath.Join(t.TempDir(), ".nanoy"))
+	f := filepath.Join(t.TempDir(), "sel.txt")
+	if err := os.WriteFile(f, []byte("line one\nline two\nline three\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	var sawLineOneEnd, sawMultiLine bool
+	oa := afterFlush
+	afterFlush = func() {
+		// Zoomed classic mode: editorSel bg is 7 (c7), normal bg is 17 (c17).
+		// Row 2 col 1..8 is "line one", row 3 col 1..8 is "line two".
+		if scr(2) != "" && back[2*cols+1].r == 'l' && back[2*cols+8].r == 'e' &&
+			styleMeta[back[2*cols+1].s].bg == 7 && styleMeta[back[2*cols+8].s].bg == 7 {
+			sawLineOneEnd = true
+		}
+		if back[2*cols+1].r == 'l' && back[3*cols+4].r == 'e' &&
+			styleMeta[back[2*cols+1].s].bg == 7 && styleMeta[back[3*cols+4].s].bg == 7 {
+			sawMultiLine = true
+		}
+	}
+	defer func() { afterFlush = oa }()
+
+	// 1. Shift+End (\x1b[1;2F) selects "line one", Shift+Home (\x1b[1;2H) returns to col 0 (clears sel),
+	// 2. Shift+Down (\x1b[1;2B) + Shift+End (\x1bO2F) selects "line one\nline two", Ctrl-X cuts it,
+	// 3. Ctrl-S saves, Ctrl-Q quits.
+	seq := strings.Join([]string{
+		"\x1b[1;2F", "\x1b[1;2H",
+		"\x1b[1;2:1B", "\x1bO2F",
+		"\x18", "\x13", "\x11",
+	}, "\x00")
+	_, code := runNanoy(t, seq, f)
+	if code != 0 {
+		t.Fatalf("shift selection e2e exit code %d", code)
+	}
+	if !sawLineOneEnd {
+		t.Fatal("expected Shift+End to highlight 'line one' with editorSel background")
+	}
+	if !sawMultiLine {
+		t.Fatal("expected Shift+Down + Shift+End to highlight across lines")
+	}
+	got, err := os.ReadFile(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "\nline three\n" {
+		t.Fatalf("unexpected file content after Shift+Down+End + Ctrl-X: %q", string(got))
+	}
+}
+
+func TestMacOSHostShiftPromotesTerminalAppKeys(t *testing.T) {
+	t.Setenv("NANOY_CONFIG", filepath.Join(t.TempDir(), ".nanoy"))
+	f := filepath.Join(t.TempDir(), "termapp.txt")
+	if err := os.WriteFile(f, []byte("hello world\nsecond line\nthird line\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Simulate macOS HID Shift key held down while Terminal.app sends:
+	// - \x1b[F (unshifted End, with Shift held -> shift-end? No, first move to End unshifted, then hold Shift!)
+	// Wait: use per-read shift state so first chunk moves cursor to End without Shift,
+	// then Shift is held for Shift+Left (\x1b[1;2D) x5 + unshifted Down (\x1b[B) + unshifted End (\x1b[F),
+	// then Shift is released for Ctrl-X, Ctrl-S, Ctrl-Q.
+	shiftStates := []bool{
+		false, // \x1b[F -> plain End (moves to col 11 on line 0)
+		true,  // \x1b[1;2D x5 -> Shift+Left x5 (selects "world", cursor at (0,6), anchor at (0,11))
+		true,  // \x1b[B -> Terminal.app unshifted Down while Shift held -> must become shift-down!
+		true,  // \x1b[F -> Terminal.app unshifted End while Shift held -> must become shift-end!
+		false, // \x18 -> Ctrl-X (cuts "\nsecond line")
+		false, // \x13 -> Ctrl-S
+		false, // \x11 -> Ctrl-Q
+	}
+	idx := 0
+	prevModFn := hostModFn
+	hostModFn = func() (bool, bool) {
+		if idx < len(shiftStates) {
+			s := shiftStates[idx]
+			idx++
+			return s, false
+		}
+		return false, false
+	}
+	defer func() { hostModFn = prevModFn }()
+
+	sl := "\x1b[1;2D"
+	seq := strings.Join([]string{
+		"\x1b[F",
+		sl + sl + sl + sl + sl,
+		"\x1b[B",
+		"\x1b[F",
+		"\x18", "\x13", "\x11",
+	}, "\x00")
+	_, code := runNanoy(t, seq, f)
+	if code != 0 {
+		t.Fatalf("macOS host shift e2e exit code %d", code)
+	}
+	got, err := os.ReadFile(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Anchor was (0, 11) (end of "hello world"); Shift+Left x5 moved cursor to (0, 6);
+	// Shift+Down moved cursor to (1, 6); Shift+End moved cursor to (1, 11) (end of "second line").
+	// Cutting (0, 11)..(1, 11) removes "\nsecond line", leaving "hello world\nthird line\n".
+	want := "hello world\nthird line\n"
+	if string(got) != want {
+		t.Fatalf("file after Shift+Left then Shift+Down+End cut = %q, want %q", string(got), want)
+	}
+
+	// Also verify live hostKeyModifiers() call is safe and non-panicking.
+	_, _ = hostKeyModifiers()
 }
