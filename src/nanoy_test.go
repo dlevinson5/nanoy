@@ -1634,3 +1634,112 @@ func TestMacOSHostShiftPromotesTerminalAppKeys(t *testing.T) {
 	// Also verify live hostKeyModifiers() call is safe and non-panicking.
 	_, _ = hostKeyModifiers()
 }
+
+func TestDiskChangedDetectsExternalWriteAndReload(t *testing.T) {
+	t.Setenv("NANOY_CONFIG", filepath.Join(t.TempDir(), ".nanoy"))
+	resetTerm()
+	resetUI()
+	path := filepath.Join(t.TempDir(), "a.txt")
+	if err := os.WriteFile(path, []byte("one\ntwo"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	v := openWin(path)
+	if diskChanged(v) {
+		t.Fatal("freshly loaded file must not be reported as changed")
+	}
+	v.lines[0] = "local edit"
+	v.dirty = true
+	if err := os.WriteFile(path, []byte("one\ntwo\nthree\nfour"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !diskChanged(v) {
+		t.Fatal("external write should be detected")
+	}
+	reloadFromDisk(v)
+	if v.dirty || strings.Join(v.lines, "\n") != "one\ntwo\nthree\nfour" {
+		t.Fatalf("reload mismatch: dirty=%v lines=%q", v.dirty, v.lines)
+	}
+	if diskChanged(v) {
+		t.Fatal("reload should refresh the disk stamp")
+	}
+	v.lines[0] = "mine"
+	if !saveBuffer(v, path) {
+		t.Fatal("save failed")
+	}
+	if diskChanged(v) {
+		t.Fatal("our own save must not be reported as an external change")
+	}
+	if diskChanged(openWin("")) {
+		t.Fatal("untitled window must never be reported as changed")
+	}
+}
+
+// runDiskChangeScenario opens a file, types "x", modifies the file on disk
+// behind the editor's back, then feeds the remaining keys.
+func runDiskChangeScenario(t *testing.T, keys []string) (opened int, final string, dirty bool, code int) {
+	t.Helper()
+	t.Setenv("NANOY_CONFIG", filepath.Join(t.TempDir(), ".nanoy"))
+	path := filepath.Join(t.TempDir(), "doc.txt")
+	if err := os.WriteFile(path, []byte("hello"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	oldCheck := diskCheckMS
+	diskCheckMS = 0
+	prevAfter := afterFlush
+	defer func() { diskCheckMS = oldCheck; afterFlush = prevAfter }()
+
+	modified, prevDialog := false, false
+	afterFlush = func() {
+		if !modified {
+			modified = true
+			if err := os.WriteFile(path, []byte("changed on disk!"), 0o644); err != nil {
+				t.Error(err)
+			}
+			return
+		}
+		var sb strings.Builder
+		for r := 0; r < rows; r++ {
+			sb.WriteString(scr(r))
+			sb.WriteString("\n")
+		}
+		hasDialog := strings.Contains(sb.String(), "modified on disk")
+		if hasDialog && !prevDialog {
+			opened++
+			if !strings.Contains(sb.String(), "Discard your changes") {
+				t.Errorf("dialog should mention discarding local changes:\n%s", sb.String())
+			}
+		}
+		prevDialog = hasDialog
+		if v := activeWin(); v != nil {
+			final, dirty = strings.Join(v.lines, "\n"), v.dirty
+		}
+	}
+	_, code = runNanoy(t, strings.Join(keys, "\x00"), path)
+	return
+}
+
+func TestDiskChangeDialogReload(t *testing.T) {
+	opened, final, dirty, code := runDiskChangeScenario(t, []string{"x", "r", "\x11"})
+	if code != 0 {
+		t.Fatalf("exit code %d", code)
+	}
+	if opened != 1 {
+		t.Fatalf("dialog should open exactly once, opened %d", opened)
+	}
+	if final != "changed on disk!" || dirty {
+		t.Fatalf("reload should take disk content and clear dirty, got %q dirty=%v", final, dirty)
+	}
+}
+
+func TestDiskChangeDialogKeep(t *testing.T) {
+	opened, final, dirty, code := runDiskChangeScenario(t, []string{"x", "k", "\x11", "n"})
+	if code != 0 {
+		t.Fatalf("exit code %d", code)
+	}
+	if opened != 1 {
+		t.Fatalf("dialog should open exactly once (no re-prompt after Keep), opened %d", opened)
+	}
+	if final != "xhello" || !dirty {
+		t.Fatalf("keep should retain local edits and stay modified, got %q dirty=%v", final, dirty)
+	}
+}

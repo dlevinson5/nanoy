@@ -18,6 +18,7 @@ You can open, tile, cascade, move, resize, and edit multiple files simultaneousl
   - Multi-step `Ctrl-Z` Undo and `Ctrl-Y` (`Ctrl-Shift-Z`) Redo, `Ctrl-X` Cut, `Ctrl-C` Copy, `Ctrl-V` Paste (shared across open windows), `Del` Delete, `Ctrl-A` Select all, and **Edit → Time/Date**.
   - Full keyboard & mouse text selection (`Shift` + arrows/`Home`/`End`/`PgUp`/`PgDn`, `Ctrl-Shift` + `Left`/`Right`/`Home`/`End`, and mouse click-and-drag).
   - **Find** (`Ctrl-F`, `Ctrl-N` / `Alt-W` Find next, `Shift-F8` / `Alt-P` Find previous) and **Replace** (`Ctrl-H`, with Match case, Replace, and Replace All) dialogs, plus `Ctrl-G` Go To line and `Ctrl-S` Save / `Ctrl-O` Save as... / `Ctrl-W` Close window.
+- **External change detection**: If a file you are editing is modified on disk by another program, `nanoy` shows a **File Changed** dialog asking whether to **Reload** it from disk (discarding your local changes) or **Keep** your version.
 - **Built-in Syntax Highlighting**:
   - Supports **Python** (`.py`, `.pyw`, `.pyi`), **Bash** (`.sh`, `.bash`, `.zsh`, `.bashrc`, `.zshrc`, plus `#!` shebangs), **C / C++** (`.c`, `.h`, `.cpp`, `.cc`, `.cxx`, `.hpp`, `.hh`, `.hxx`), **Go** (`.go`), **Rust** (`.rs`), **TypeScript** (`.ts`, `.tsx`, `.mts`, `.cts`), and **JavaScript** (`.js`, `.jsx`, `.mjs`, `.cjs`).
 - **Bundled Base Config + `~/.nanoy` Overrides + Live Color Dialog (`F12`)**:
