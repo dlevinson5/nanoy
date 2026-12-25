@@ -11,7 +11,7 @@ import (
 )
 
 const ver = "1.2"
-const buildNumber = 1004
+const buildNumber = 1005
 
 var (
 	fa = [6]string{"╔", "═", "╗", "║", "╚", "╝"}
@@ -391,8 +391,10 @@ func openWin(path string) *editorWin {
 	if fn == "" {
 		fn = "untitled.txt"
 	}
+	stamp := statDisk(path)
 	lines, status := loadBuffer(path)
 	v := &editorWin{
+		disk:     stamp,
 		id:       nn + 1,
 		n:        nn,
 		r:        g[0],
@@ -1566,6 +1568,83 @@ func ynCancel(q string) int {
 
 func yn(q string) bool {
 	return ynCancel(q) == 1
+}
+
+// diskCheckMS is the minimum interval between external-modification checks.
+var diskCheckMS int64 = 1000
+
+// fileChangedDialog tells the user that v's file was modified on disk and
+// returns true to discard local changes and reload, false to keep them.
+func fileChangedDialog(v *editorWin) bool {
+	focus := 1 // 0: Reload, 1: Keep (safe default)
+	l1 := fmt.Sprintf("%s was modified on disk.", winTitle(v))
+	l2 := "Reload it from disk?"
+	if v.dirty {
+		l2 = "Discard your changes and reload it from disk?"
+	}
+	for {
+		draw()
+		hideCurs()
+		th := curTheme()
+		w := min(cols-4, max(44, max(runeLen(l1), runeLen(l2))+6))
+		r := rows/2 - 3
+		c := (cols - w) / 2
+		panel(r, c, 8, w, "File Changed")
+		putText(r+2, c+2, runeSlice(l1, 0, w-4), style(th.panelFill))
+		putText(r+3, c+2, runeSlice(l2, 0, w-4), style(th.panelFill))
+		bx := c + w/2 - 10
+		rw := drawbtn(r+5, bx, "Reload", focus == 0)
+		kw := drawbtn(r+5, bx+12, "Keep", focus == 1)
+		flush()
+		k, ok := inkey(100)
+		if !ok || k == "release" || k == "drag" {
+			continue
+		}
+		switch k {
+		case "r", "R":
+			pressBtnAt(r+5, bx)
+			return true
+		case "k", "K":
+			pressBtnAt(r+5, bx+12)
+			return false
+		case "esc", "eof", "ctrl-c":
+			return false
+		case "tab", "right", "shift-tab", "left":
+			focus = 1 - focus
+		case "enter", " ":
+			pressDefBtn()
+			return focus == 0
+		case "click":
+			if mouseR == r && mouseC >= c+2 && mouseC <= c+4 {
+				return false
+			} else if mouseR == r+5 && mouseC >= bx && mouseC < bx+rw {
+				pressBtnAt(mouseR, mouseC)
+				return true
+			} else if mouseR == r+5 && mouseC >= bx+12 && mouseC < bx+12+kw {
+				pressBtnAt(mouseR, mouseC)
+				return false
+			}
+		}
+	}
+}
+
+// checkDiskChanges prompts for every open window whose file was modified on
+// disk since it was loaded or saved. Reload discards local changes; Keep
+// retains the buffer (marking it modified, since it now differs from disk).
+func checkDiskChanges() {
+	for _, v := range append([]*editorWin(nil), W...) {
+		if !diskChanged(v) {
+			continue
+		}
+		focus(v)
+		if fileChangedDialog(v) {
+			reloadFromDisk(v)
+		} else {
+			v.disk = statDisk(v.filename)
+			v.dirty = true
+		}
+		DIRTY = true
+	}
 }
 
 func pick(ttl string, items []string, sel int) int {
@@ -3431,9 +3510,13 @@ func runEventLoop(files []string) {
 			focus(W[0])
 		}
 	}
-	var lastClock int64
+	var lastClock, lastDiskCheck int64
 	escPending := false
 	for {
+		if nowMS()-lastDiskCheck >= diskCheckMS {
+			lastDiskCheck = nowMS()
+			checkDiskChanges()
+		}
 		if MSG != "" && nowMS() > MT {
 			MSG = ""
 			DIRTY = true

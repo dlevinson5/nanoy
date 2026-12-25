@@ -26,6 +26,25 @@ type undoSnap struct {
 	markMode  bool
 }
 
+// diskStamp records the on-disk state of a file when it was last loaded or
+// saved so external modifications can be detected.
+type diskStamp struct {
+	tracked, exists bool
+	mod             time.Time
+	size            int64
+}
+
+func statDisk(path string) diskStamp {
+	if path == "" {
+		return diskStamp{}
+	}
+	fi, err := os.Stat(path)
+	if err != nil {
+		return diskStamp{tracked: true}
+	}
+	return diskStamp{tracked: true, exists: true, mod: fi.ModTime(), size: fi.Size()}
+}
+
 type editorWin struct {
 	id, n      int
 	r, c, h, w int
@@ -37,6 +56,7 @@ type editorWin struct {
 	row, col int
 	top, lft int
 	dirty    bool
+	disk     diskStamp
 
 	selActive bool
 	selR      int
@@ -141,6 +161,41 @@ func loadBuffer(path string) ([]string, string) {
 	return lines, fmt.Sprintf("Read %d lines", len(lines))
 }
 
+// diskChanged reports whether the file backing v was created or modified on
+// disk since it was last loaded or saved. Deleted files are not reported.
+func diskChanged(v *editorWin) bool {
+	if v == nil || !v.disk.tracked || v.filename == "" {
+		return false
+	}
+	cur := statDisk(v.filename)
+	if !cur.exists {
+		return false
+	}
+	return !v.disk.exists || !cur.mod.Equal(v.disk.mod) || cur.size != v.disk.size
+}
+
+// reloadFromDisk discards the in-memory buffer of v and re-reads its file.
+func reloadFromDisk(v *editorWin) {
+	stamp := statDisk(v.filename)
+	lines, status := loadBuffer(v.filename)
+	v.lines = lines
+	v.disk = stamp
+	v.dirty = false
+	v.selActive = false
+	v.markMode = false
+	v.undo = nil
+	v.redo = nil
+	v.hlValid = 0
+	v.hlOut = nil
+	if v.row >= len(v.lines) {
+		v.row = len(v.lines) - 1
+	}
+	ensureVisible(v)
+	if status != "" {
+		say(status)
+	}
+}
+
 func saveBuffer(v *editorWin, path string) bool {
 	if path == "" {
 		path = v.filename
@@ -154,6 +209,7 @@ func saveBuffer(v *editorWin, path string) bool {
 		return false
 	}
 	v.filename = path
+	v.disk = statDisk(path)
 	v.dirty = false
 	v.hlValid = 0
 	say(fmt.Sprintf("Wrote %d lines to %s", len(v.lines), path))
